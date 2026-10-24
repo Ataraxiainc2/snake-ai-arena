@@ -296,14 +296,20 @@ async function refreshNames(){
   opts.push({name:n.name,label:"Nombre según las reglas (Lab-Modelo[_Esfuerzo][_ETIQUETA])",f:n.file});
   for(const s of n.similar) opts.push({name:s.name,label:"Archivo existente del mismo modelo",f:{exists:true,chars:s.chars}});
   const pick=opts.find(o=>o.f&&o.f.exists&&o.f.chars)||opts[0];
-  $("names").innerHTML=`<div class="small muted">Laboratorio: <b>${esc(n.labBrand)}</b> · nombre del modelo según el laboratorio: <b>${esc(n.model)}</b></div>`+
+  const alts=n.keyedElsewhere||[];
+  $("names").innerHTML=(alts.length?`<div class="notes warn">Sin clave para ${esc(S.prov.name)}. Mismo modelo con tu clave: `+
+    alts.map(a=>`<button class="alt" data-p="${esc(a.provider)}" data-m="${esc(a.model)}">${esc(a.providerName)}${a.free?" (gratis)":""}</button>`).join(" ")+`</div>`:"")+
+    `<div class="small muted">Laboratorio: <b>${esc(n.labBrand)}</b> · nombre del modelo según el laboratorio: <b>${esc(n.model)}</b></div>`+
     opts.map(o=>`<div class="name-opt" data-n="${esc(o.name)}"><div class="n">${esc(o.name)}.kt</div>
     <div class="d">${esc(o.label)} · ${state(o.f)} · voz: “${esc(speak(o.name))}”</div></div>`).join("");
   setEntry(pick.name,true);
 }
 function speak(name){const d=name.indexOf("-");const prov=d>0&&!name.slice(0,d).includes("_")&&/[A-Za-z]/.test(name[d+1]||"");
   return (prov?name.slice(d+1):name).split(/[_\- ]/).filter(w=>w&&w.toUpperCase()!=="UNKNOWN").join(" ")||name}
-$("names").addEventListener("click",e=>{const o=e.target.closest(".name-opt");if(o)setEntry(o.dataset.n)});
+$("names").addEventListener("click",e=>{
+  const a=e.target.closest("button.alt");
+  if(a){const p=S.cat.providers.find(p=>p.id===a.dataset.p);const m=p&&p.models.find(m=>m.id===a.dataset.m);if(m)selectModel(p,m);return}
+  const o=e.target.closest(".name-opt");if(o)setEntry(o.dataset.n)});
 function setEntry(name,auto){
   $("entryName").value=name;
   document.querySelectorAll(".name-opt").forEach(o=>o.classList.toggle("sel",o.dataset.n===name));

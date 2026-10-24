@@ -1508,7 +1508,12 @@ def r_catalog(req):
 
 
 def r_names(req):
-    return CATALOG.names_for(req["provider"], req["model"], req.get("effort"), req.get("tag"))
+    out = CATALOG.names_for(req["provider"], req["model"], req.get("effort"), req.get("tag"))
+    prov = CATALOG.providers.get(req["provider"])
+    # the same model on a host you have a key for, when the chosen host has none (Agnes AI direct vs llmtr)
+    if prov and key_for(prov["id"], prov)[0] is None:
+        out["keyedElsewhere"] = [o for o in same_model_offers(prov, req["model"]) if o["hasKey"]][:3]
+    return out
 
 
 def r_prompt(req):
@@ -1609,8 +1614,9 @@ def r_send(req):
     return out
 
 
-def same_model_elsewhere(prov, model, limit=6):
-    """Other hosts that list the same model (same id without lab, ':free' or quantization): those with a key first."""
+def same_model_offers(prov, model):
+    """Other hosts that list the same model (same id without lab, ':free' or quantization): those with a key first,
+    then the lab's own host, then free ones."""
     want = same_model_keys("", model)[1]
     keys = load_keys()
     found = []
@@ -1620,11 +1626,15 @@ def same_model_elsewhere(prov, model, limit=6):
         for m in p["models"].values():
             if same_model_keys("", m["id"])[1] == want:
                 has = bool(key_label(p, keys) and keys.get(key_label(p, keys))) or bool(SESSION_KEYS.get(p["id"]))
-                found.append((not has, m.get("lab") != p["id"], not m.get("free"), p["name"],
-                              f"{p['name']} ({m['id']}{', gratis' if m.get('free') else ''}"
-                              f"{', con tu clave' if has else ', sin clave'})"))
+                found.append({"provider": p["id"], "providerName": p["name"], "model": m["id"], "hasKey": has,
+                              "free": bool(m.get("free")), "own": m.get("lab") == p["id"]})
                 break
-    return [f[4] for f in sorted(found)[:limit]]
+    return sorted(found, key=lambda o: (not o["hasKey"], not o["own"], not o["free"], o["providerName"]))
+
+
+def same_model_elsewhere(prov, model, limit=6):
+    return [f"{o['providerName']} ({o['model']}{', gratis' if o['free'] else ''}"
+            f"{', con tu clave' if o['hasKey'] else ', sin clave'})" for o in same_model_offers(prov, model)[:limit]]
 
 
 def r_check(req):
