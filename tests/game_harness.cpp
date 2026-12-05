@@ -1,5 +1,6 @@
-// The Snake ROM's game on the PC, as ISSAGAMDROID runs it on the phone: a host with plain-file downloads, frames
-// paced at 30 a second, a scripted pad, and chosen frames written as pictures (PPM) to check the screens.
+// The Snake ROM's game outside EmuGaMind, as ISSAGAMDROID runs it: a host with plain-file downloads, frames paced at
+// 30 a second, a scripted pad, and chosen frames written as pictures (PPM) to check the screens. Built for the PC and
+// for the phone (run over adb, with the phone's real heat and battery) to measure the budget there.
 //
 //   game_harness <rom dir> <work dir> [snakes] [humans] [seconds of play]
 //
@@ -14,6 +15,9 @@
 #include <vector>
 
 #include "gamdroid.h"
+#ifdef __ANDROID__
+#include <android/thermal.h>
+#endif
 #include "json.h"
 
 extern "C" const gd_game* gamdroid_game(void);
@@ -36,12 +40,39 @@ int fetch(const char* url, const char* path) {
     return ec ? ticket + 1 : ticket;  // odd: failed
 }
 int fetchStatus(int ticket) { return ticket % 2 ? -1 : 1; }
+#ifdef __ANDROID__
+// On the phone (adb shell): the real heat, and the battery from the kernel's files, which the shell may read.
+AThermalManager* thermalManager() {
+    static AThermalManager* m = AThermal_acquireManager();
+    return m;
+}
+int thermal() { return thermalManager() ? int(AThermal_getCurrentThermalStatus(thermalManager())) : -1; }
+float headroom(int seconds) { return thermalManager() ? AThermal_getThermalHeadroom(thermalManager(), seconds) : -1.0f; }
+int readNumber(const char* path) {
+    FILE* f = std::fopen(path, "rb");
+    if (!f) return -1;
+    int v = -1;
+    if (std::fscanf(f, "%d", &v) != 1) v = -1;
+    std::fclose(f);
+    return v;
+}
+int battery(int* charging) {
+    char s[32] = {};
+    if (FILE* f = std::fopen("/sys/class/power_supply/battery/status", "rb")) {
+        if (!std::fgets(s, sizeof s, f)) s[0] = 0;
+        std::fclose(f);
+    }
+    *charging = std::string(s).rfind("Discharging", 0) != 0;
+    return readNumber("/sys/class/power_supply/battery/capacity");
+}
+#else
 int thermal() { return std::getenv("HARNESS_THERMAL") ? std::atoi(std::getenv("HARNESS_THERMAL")) : 0; }
 float headroom(int) { return 0.3f; }
 int battery(int* charging) {
     *charging = 1;
     return 80;
 }
+#endif
 
 void writePpm(const std::string& file, const std::vector<uint32_t>& px, int w, int h) {
     FILE* f = std::fopen(file.c_str(), "wb");

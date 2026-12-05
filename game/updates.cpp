@@ -159,9 +159,10 @@ void Updates::finishBundle() {
     fs::permissions(pendingPath_, fs::perms::owner_read | fs::perms::group_read | fs::perms::others_read, ec);
     fs::rename(cacheDir_ + "/manifest.new.json", cacheDir_ + "/manifest.json", ec);
     // older downloads go
+    const fs::path kept = fs::path(pendingPath_).filename();  // by name: the separators differ on the PC
     for (auto& e : fs::directory_iterator(cacheDir_, ec)) {
         std::string n = e.path().filename().string();
-        if (n.rfind("tactics-", 0) == 0 && e.path().string() != pendingPath_) {
+        if (n.rfind("tactics-", 0) == 0 && e.path().filename() != kept) {
             fs::permissions(e.path(), fs::perms::owner_write, fs::perm_options::add, ec);
             fs::remove(e.path(), ec);
         }
@@ -175,6 +176,8 @@ TacticsSource Updates::current() const {
     std::lock_guard<std::mutex> g(lock_);
     return best_;
 }
+
+TacticsSource Updates::rom() const { return rom_; }
 
 std::string Updates::status() const {
     std::lock_guard<std::mutex> g(lock_);

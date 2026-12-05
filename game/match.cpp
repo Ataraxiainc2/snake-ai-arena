@@ -43,8 +43,9 @@ uint32_t brighter(uint32_t c) {
 
 }  // namespace
 
-Match::Match(const gd_host* host, const Settings& settings, const TacticsSource& tactics, const std::string& saveDir)
-    : host_(host), settings_(settings), source_(tactics), saveDir_(saveDir) {
+Match::Match(const gd_host* host, const Settings& settings, const TacticsSource& tactics, const TacticsSource& fallback,
+             const std::string& saveDir)
+    : host_(host), settings_(settings), source_(tactics), fallback_(fallback), saveDir_(saveDir) {
     humans_ = std::clamp(settings.humans, 0, sbr::Rules::MAX_HUMANS);
     episodes_.type = Json::ARRAY;
     seed_ = (steadyNs() ^ int64_t(std::random_device{}())) & 0x7fffffff;
@@ -79,6 +80,11 @@ bool Match::prepare() {
         note(tr("Cargando las tácticas…", "Loading the tactics…", "Carregando as táticas…"));
         std::string error;
         bundle_ = sbr::Bundle::open(source_.path, error);
+        if (!bundle_ && !fallback_.path.empty() && fallback_.path != source_.path) {
+            host_->log(("snake: downloaded tactics did not load, the ROM's instead: " + error).c_str());
+            source_ = fallback_;
+            bundle_ = sbr::Bundle::open(source_.path, error);
+        }
         if (!bundle_) {
             host_->log(("snake: no tactics: " + error).c_str());
         } else {
@@ -235,6 +241,9 @@ void Match::step() {
     }
     if (countdown_ && hold_ <= 0) countdown_ = false;
     a.tick();
+    ticks_++;
+    tickNanos_ += a.lastTickNanos;
+    tickNanosMax_ = std::max<int64_t>(tickNanosMax_, a.lastTickNanos);
     int64_t now = playMs_;
     watch_->take(events_, now);
     windowTurns_++;
@@ -379,6 +388,9 @@ Json Match::finish() {
     r.set("turns", double(a.frame)).set("episodes", double(a.episode + 1)).set("snakes", double(a.snakes.size()));
     r.set("board", std::to_string(a.width) + "x" + std::to_string(a.height)).set("seed", double(seed_));
     r.set("turns_per_second", double(settings_.turnsPerSecond));
+    Json tm = Json::object();
+    tm.set("average", ticks_ ? double(tickNanos_) / double(ticks_) / 1e6 : 0.0).set("max", double(tickNanosMax_) / 1e6);
+    r.set("turn_ms", tm);
     Json b = Json::object();
     b.set("locked", budget_.locked).set("fuel_per_call", double(budget_.perCall)).set("rule", double(budget_.rule));
     b.set("fuel_per_ms", budget_.fuelPerMs).set("threads", double(budget_.threads)).set("lowest", double(budget_.lowest));

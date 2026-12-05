@@ -26,6 +26,8 @@ public:
     // Called every frame: moves the download along. Never blocks.
     void poll();
     TacticsSource current() const;
+    // The ROM's own copy: what a match falls back to when a downloaded bundle will not load.
+    TacticsSource rom() const;
     // What the setup shows: which bundle and whether a newer one is being looked for.
     std::string status() const;
 

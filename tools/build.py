@@ -61,8 +61,9 @@ def main(argv):
                  "-DCMAKE_LINKER_TYPE=MSVC", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL"]
     elif a.target.startswith("android"):
         abi = "arm64-v8a" if a.target == "android-arm64" else "x86_64"
+        # EmuGaMind's floor (minSdk 36): the game and its harness use the thermal API. Tactic bundles keep their own.
         args += [f"-DCMAKE_TOOLCHAIN_FILE={ndk() / 'build/cmake/android.toolchain.cmake'}", f"-DANDROID_ABI={abi}",
-                 "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_static"]
+                 "-DANDROID_PLATFORM=android-36", "-DANDROID_STL=c++_static"]
     else:
         args += ["-DCMAKE_CXX_COMPILER=clang++"]
     subprocess.run(args, check=True, env=env)

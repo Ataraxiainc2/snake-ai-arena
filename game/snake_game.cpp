@@ -371,7 +371,7 @@ struct Game {
 
     void startMatch() {
         settings.save(saveDir + "/settings.json");
-        match = std::make_unique<Match>(host, settings, updates->current(), saveDir);
+        match = std::make_unique<Match>(host, settings, updates->current(), updates->rom(), saveDir);
         screen = MATCH;
     }
 
@@ -644,6 +644,12 @@ struct Game {
                        "   between %1 and %2 per move during the match (heat and battery)",
                        "   entre %1 e %2 por jogada durante a partida (calor e bateria)"),
                     {num((long long)b.num("lowest")), num((long long)b.num("highest"))}),
+                BUDGET_COLOR);
+        const Json& tm = r["turn_ms"];
+        if (tm.num("average") > 0)
+            add(fmt(tr("   un turno tardó %1 ms de media, %2 ms el más lento", "   a turn took %1 ms on average, %2 ms the slowest",
+                       "   um turno levou %1 ms em média, %2 ms o mais lento"),
+                    {fixed(tm.num("average"), 1), fixed(tm.num("max"), 1)}),
                 BUDGET_COLOR);
         const Json& t = r["tactics"];
         if (!t.str("sha256").empty())

@@ -52,7 +52,9 @@ class Match {
 public:
     enum class State { PREPARING, PLAYING, FAILED };
 
-    Match(const gd_host* host, const Settings& settings, const TacticsSource& tactics, const std::string& saveDir);
+    // `tactics` is the bundle to play; `fallback` the ROM's copy, played when that one will not load.
+    Match(const gd_host* host, const Settings& settings, const TacticsSource& tactics, const TacticsSource& fallback,
+          const std::string& saveDir);
     ~Match();
     Match(const Match&) = delete;
 
@@ -94,7 +96,7 @@ private:
 
     const gd_host* host_;
     Settings settings_;
-    TacticsSource source_;
+    TacticsSource source_, fallback_;
     std::string saveDir_;
     int humans_ = 0, fps_ = 30;
 
@@ -131,6 +133,7 @@ private:
     // game thread only
     int lastEpisode_ = -1;
     int64_t windowStart_ = 0, windowTurns_ = 0, standingsAt_ = 0, savedAt_ = 0, refreshedAt_ = 0;
+    int64_t tickNanos_ = 0, tickNanosMax_ = 0, ticks_ = 0;  // every turn played: its time, for the record
     double tps_ = 0;
     std::vector<sbr::Standings::Row> standings_;
 };
