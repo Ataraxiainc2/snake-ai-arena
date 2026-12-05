@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,10 @@
 #include "records.h"
 
 namespace game {
+
+// How urgent a line is to hear, first the most urgent, and how long it stays worth hearing (as the Kotlin game):
+// what happens to a player now, the game's news, what is still true a minute later, and last the other snakes.
+enum class Voice { PLAYER, GAME, INFO, RIVAL };
 
 struct Message {
     std::string text;
@@ -41,9 +46,11 @@ public:
     explicit Watch(WatchContext ctx);
     // After each turn: the arena's new events, the leader, the top 5 and the reports that are due.
     void take(std::vector<sbr::GameEvent>& events, int64_t now);
-    // A line of the game's own (who steers which snake, a new budget...).
-    void announce(const std::string& text, uint32_t color, int64_t now, int64_t ms = MESSAGE_MS);
+    // A line of the game's own (who steers which snake, a new budget...); read aloud unless `spoken` is false.
+    void announce(const std::string& text, uint32_t color, int64_t now, int64_t ms = MESSAGE_MS, bool spoken = true);
     std::vector<Message> current(int64_t now) const;
+    // The next line to read aloud (the most urgent still fresh), or "" when there is none; it leaves the queue.
+    std::string nextToSpeak(int64_t now);
 
     static constexpr int64_t MESSAGE_MS = 5000;
 
@@ -53,7 +60,8 @@ private:
         void (Watch::*action)(int64_t);
     };
     void add(Message m);
-    void say(const std::string& text, uint32_t color, int64_t now, bool report = false, int64_t ms = MESSAGE_MS);
+    void say(const std::string& text, uint32_t color, int64_t now, Voice voice, bool report = false, int64_t ms = MESSAGE_MS);
+    void speak(const std::string& text, Voice voice, int64_t now);
     void event(const sbr::GameEvent& e, int64_t now);
     void leader(int64_t now);
     void top5(int64_t now);
@@ -71,11 +79,19 @@ private:
 
     WatchContext ctx_;
     std::vector<Message> messages_;
+    struct Spoken {
+        std::string text;
+        Voice voice;
+        int64_t until, order;
+    };
+    std::vector<Spoken> toSpeak_;
+    int64_t spokenOrder_ = 0;
     mutable std::mutex lock_;
     std::vector<Every> schedule_;
     int leader_ = -1;
     int64_t leaderAt_ = -1'000'000, lastTop_ = 0;
     int64_t record_ = INT64_MAX;
+    std::set<std::string> taught_;  // the rule milestones already read aloud for a rival this match
     int nextPlayer_ = 0, fact_ = 0;
 };
 

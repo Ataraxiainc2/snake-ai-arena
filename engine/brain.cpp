@@ -29,33 +29,47 @@ Brain::Brain(int64_t seed, int hidden)
 }
 
 int Brain::choose(Snake& s, const std::vector<int>& valid) {
-    const float* st = s.prevState;
     int n = 0;
+    int move = explore(s, valid, allowed_, n);
+    if (move >= 0) return move;
+    if (chooseScratch_.size() < size_t(2 * hidden)) chooseScratch_.resize(size_t(2 * hidden));
+    return exploit(s, allowed_, n, chooseScratch_.data());
+}
+
+int Brain::explore(const Snake& s, const std::vector<int>& valid, int allowed[4], int& n) {
+    const float* st = s.prevState;
+    int toward[4] = {};
+    n = 0;
     for (int a : valid)
-        if (st[6 + a] < 1.f && st[16 + a] >= 1.f) allowed_[n++] = a;
+        if (st[6 + a] < 1.f && st[16 + a] >= 1.f) allowed[n++] = a;
     if (n == 0)
         for (int a : valid)
-            if (st[6 + a] < 1.f) allowed_[n++] = a;
+            if (st[6 + a] < 1.f) allowed[n++] = a;
     if (n == 0)
-        for (int a : valid) allowed_[n++] = a;
+        for (int a : valid) allowed[n++] = a;
     if (st[22] >= 0.33f) {
         int t = 0;
         for (int i = 0; i < n; i++)
-            if (st[2 + allowed_[i]] > 0.f) toward_[t++] = allowed_[i];
+            if (st[2 + allowed[i]] > 0.f) toward[t++] = allowed[i];
         if (t > 0) {
-            std::copy(toward_, toward_ + t, allowed_);
+            std::copy(toward, toward + t, allowed);
             n = t;
         }
     }
-    if (random_.nextDouble() < s.epsilon) return allowed_[random_.nextInt(n)];
-    online->forward(st, q_);
+    if (random_.nextDouble() < s.epsilon) return allowed[random_.nextInt(n)];
+    return -1;
+}
+
+int Brain::exploit(const Snake& s, const int allowed[4], int n, float* scratch) const {
+    float q[4];
+    online->forward(s.prevState, q, scratch, scratch + hidden);
     // argmax over the masked values: the first move (in ACTIONS order) with the highest value
     int best = -1;
     for (int a = 0; a < 4; a++) {
         bool ok = false;
         for (int i = 0; i < n; i++)
-            if (allowed_[i] == a) ok = true;
-        if (ok && (best < 0 || q_[a] > q_[best])) best = a;
+            if (allowed[i] == a) ok = true;
+        if (ok && (best < 0 || q[a] > q[best])) best = a;
     }
     return best;
 }

@@ -34,6 +34,7 @@ Settings Settings::load(const std::string& file) {
     if (std::find(SPEED_CHOICES.begin(), SPEED_CHOICES.end(), tps) != SPEED_CHOICES.end()) s.turnsPerSecond = tps;
     s.food = std::clamp(int(j.num("food", NORMAL)), 0, FOODS - 1);
     s.showRanking = j.flag("ranking_in_game");
+    s.voice = j.flag("voice", true);
     s.lockedBudget = j.flag("locked_budget");
     s.lockedFuel = std::max(0LL, (long long)j.num("locked_fuel", 0));
     const Json& names = j["names"];
@@ -46,7 +47,7 @@ bool Settings::save(const std::string& file) const {
     Json j = Json::object();
     j.set("humans", double(humans)).set("snakes", double(snakes)).set("board", double(board));
     j.set("dqn_only", dqnOnly).set("turns_per_second", double(turnsPerSecond)).set("food", double(food));
-    j.set("ranking_in_game", showRanking).set("locked_budget", lockedBudget).set("locked_fuel", double(lockedFuel));
+    j.set("ranking_in_game", showRanking).set("voice", voice).set("locked_budget", lockedBudget).set("locked_fuel", double(lockedFuel));
     Json n;
     n.type = Json::ARRAY;
     for (auto& s : names) n.a.push_back(jsonString(s));

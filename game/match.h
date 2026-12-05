@@ -22,6 +22,7 @@
 #include "bundle_loader.h"
 #include "gamdroid.h"
 #include "json.h"
+#include "looks.h"
 #include "records.h"
 #include "standings.h"
 #include "updates.h"
@@ -37,6 +38,7 @@ struct Snapshot {
         int head = -1, dir = 0, score = 0, episodeBest = 0;
         uint32_t color = 0;
         std::string name;
+        std::vector<int> body;  // its cells, head first (outlined on the board so the player always finds it)
     };
     std::vector<Human> humans;
     int64_t turn = 0;
@@ -73,6 +75,8 @@ public:
     std::string preparing() const;  // what the PREPARING screen says
     std::shared_ptr<const Snapshot> snapshot() const;
     std::vector<Message> messages() const { return watch_ ? watch_->current(playMs_) : std::vector<Message>{}; }
+    // The next line to read aloud, or "".
+    std::string nextToSpeak() { return watch_ ? watch_->nextToSpeak(playMs_) : std::string(); }
 
     // While > 0 the board holds: a 3-2-1 (countdown) or the players marked (after a pause).
     int holdFrames() const { return hold_; }
@@ -106,7 +110,8 @@ private:
     std::unique_ptr<sbr::Arena> arena_;
     std::unique_ptr<Players> players_;
     std::unique_ptr<Watch> watch_;
-    std::vector<uint32_t> colors_;
+    std::vector<Look> looks_;       // how each snake is drawn
+    std::vector<uint32_t> colors_;  // each snake's main colour, for its name in text
     std::vector<sbr::GameEvent> events_;
     std::vector<long long> savedFoods_;
     Budget budget_;

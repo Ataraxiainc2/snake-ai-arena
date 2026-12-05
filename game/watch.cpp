@@ -11,6 +11,7 @@ namespace {
 
 constexpr int64_t REPORT_MS = 8000, LONG_MS = 12000;
 constexpr int MAX_MESSAGES = 6;
+constexpr int MAX_SPOKEN = 6;  // lines waiting to be heard
 constexpr int LEAD_LENGTH = 5;
 constexpr int64_t LEAD_GAP_MS = 10000, TOP_MS = 240000;
 constexpr int TOP = 5;
@@ -100,11 +101,54 @@ void Watch::add(Message m) {
     }
 }
 
-void Watch::say(const std::string& text, uint32_t color, int64_t now, bool report, int64_t ms) {
+void Watch::say(const std::string& text, uint32_t color, int64_t now, Voice voice, bool report, int64_t ms) {
     add(Message{text, color, now + ms, report});
+    speak(text, voice, now);
 }
 
-void Watch::announce(const std::string& text, uint32_t color, int64_t now, int64_t ms) { say(text, color, now, true, ms); }
+void Watch::announce(const std::string& text, uint32_t color, int64_t now, int64_t ms, bool spoken) {
+    if (spoken) say(text, color, now, Voice::PLAYER, true, ms);
+    else add(Message{text, color, now + ms, true});
+}
+
+// A line waits to be heard while it is fresh; at most MAX_SPOKEN wait, the least urgent and oldest dropped first.
+void Watch::speak(const std::string& text, Voice voice, int64_t now) {
+    static constexpr int64_t FRESH_MS[4] = {8000, 15000, 90000, 6000};
+    // the screen's separators read as pauses
+    std::string t = text;
+    for (size_t p; (p = t.find(" · ")) != std::string::npos;) t.replace(p, std::string(" · ").size(), ". ");
+    // the AI models by their model name in plain words, as on the Kotlin game's voice
+    if (ctx_.arena)
+        for (auto& sp : ctx_.arena->snakes) {
+            if (sp->kind != sbr::Kind::TACTIC) continue;
+            std::string shown = ctx_.nameOf(*sp);
+            size_t p = t.find(shown);
+            if (p != std::string::npos) t.replace(p, shown.size(), speakable(shown));
+        }
+    std::lock_guard<std::mutex> g(lock_);
+    for (auto& w : toSpeak_)
+        if (w.text == t) return;
+    toSpeak_.push_back(Spoken{t, voice, now + FRESH_MS[int(voice)], spokenOrder_++});
+    while (int(toSpeak_.size()) > MAX_SPOKEN) {
+        auto worst = std::max_element(toSpeak_.begin(), toSpeak_.end(), [](const Spoken& a, const Spoken& b) {
+            return a.voice != b.voice ? a.voice < b.voice : a.order > b.order;
+        });
+        toSpeak_.erase(worst);
+    }
+}
+
+std::string Watch::nextToSpeak(int64_t now) {
+    std::lock_guard<std::mutex> g(lock_);
+    toSpeak_.erase(std::remove_if(toSpeak_.begin(), toSpeak_.end(), [now](const Spoken& w) { return w.until < now; }),
+                   toSpeak_.end());
+    if (toSpeak_.empty()) return "";
+    auto next = std::min_element(toSpeak_.begin(), toSpeak_.end(), [](const Spoken& a, const Spoken& b) {
+        return a.voice != b.voice ? a.voice < b.voice : a.order < b.order;
+    });
+    std::string t = next->text;
+    toSpeak_.erase(next);
+    return t;
+}
 
 std::vector<Message> Watch::current(int64_t now) const {
     std::lock_guard<std::mutex> g(lock_);
@@ -159,7 +203,17 @@ void Watch::event(const sbr::GameEvent& e, int64_t now) {
     } else {
         return;
     }
-    say(t, colorOf(e.snake), now);
+    const sbr::Snake* who = ctx_.arena && e.snake >= 0 && e.snake < int(ctx_.arena->snakes.size())
+                                ? ctx_.arena->snakes[size_t(e.snake)].get() : nullptr;
+    Voice voice = who && who->kind == sbr::Kind::HUMAN ? Voice::PLAYER : e.kind == "ten" ? Voice::GAME : Voice::RIVAL;
+    // A rule milestone teaches the rule: read aloud the first time a rival reaches it, then only shown (hundreds of
+    // snakes reach 100 points); the player's own are always read.
+    bool rule = e.kind == "warn100" || e.kind == "rule100" || e.kind == "walls" || e.kind == "rivals";
+    if (rule && voice != Voice::PLAYER && !taught_.insert(e.kind).second) {
+        add(Message{t, colorOf(e.snake), now + MESSAGE_MS, false});
+        return;
+    }
+    say(t, colorOf(e.snake), now, voice);
 }
 
 std::string Watch::death(const std::string& n, const std::string& code) const {
@@ -186,7 +240,7 @@ void Watch::leader(int64_t now) {
     if (!top || top->body.size() < LEAD_LENGTH || top->id == leader_ || now - leaderAt_ < LEAD_GAP_MS) return;
     leader_ = top->id;
     leaderAt_ = now;
-    say(fmt(tr("%1 va primero", "%1 takes the lead", "%1 está em primeiro"), {ctx_.nameOf(*top)}), colorOf(top->id), now);
+    say(fmt(tr("%1 va primero", "%1 takes the lead", "%1 está em primeiro"), {ctx_.nameOf(*top)}), colorOf(top->id), now, Voice::GAME);
 }
 
 void Watch::top5(int64_t now) {
@@ -198,7 +252,7 @@ void Watch::top5(int64_t now) {
         if (i) list += "  |  ";
         list += std::to_string(i + 1) + ". " + ctx_.nameOf(*v[size_t(i)]) + " (" + fixed(v[size_t(i)]->rankingScore(), 1) + ")";
     }
-    say(tr("Históricamente: ", "Historically: ", "Historicamente: ") + list, WHITE, now);
+    say(tr("Históricamente: ", "Historically: ", "Historicamente: ") + list, WHITE, now, Voice::INFO);
 }
 
 void Watch::player(int64_t now) {
@@ -216,13 +270,13 @@ void Watch::player(int64_t now) {
     say(fmt(tr("%1 · puesto %2 de %3 · %4 · %5 comidas hasta ahora", "%1 · number %2 of %3 · %4 · %5 foods so far",
                "%1 · posição %2 de %3 · %4 · %5 comidas até agora"),
             {ctx_.playerName(i), std::to_string(place), std::to_string(a.snakes.size()), points, num(s.foodsEaten)}),
-        colorOf(i), now, true, REPORT_MS);
+        colorOf(i), now, Voice::GAME, true, REPORT_MS);
 }
 
 void Watch::food(int64_t now) {
     say(fmt(tr("%1 puntos de comida disponibles", "%1 food points available", "%1 pontos de comida disponíveis"),
             {std::to_string(ctx_.arena->foodCount())}),
-        WHITE, now, true, REPORT_MS);
+        WHITE, now, Voice::GAME, true, REPORT_MS);
 }
 
 void Watch::models(int64_t now) {
@@ -237,7 +291,7 @@ void Watch::models(int64_t now) {
                "AI models · %1 leads (%2 points) · historically the best: %3 (%4 points)",
                "Modelos de IA · %1 vai na frente (%2 pontos) · historicamente o melhor: %3 (%4 pontos)"),
             {words(*lead), std::to_string(lead->score), words(*ever), std::to_string(ever->bestScore())}),
-        colorOf(lead->id), now, true, REPORT_MS);
+        colorOf(lead->id), now, Voice::INFO, true, REPORT_MS);
 }
 
 void Watch::dqn(int64_t now) {
@@ -257,7 +311,7 @@ void Watch::dqn(int64_t now) {
                "DQN snakes (they learn by playing) · historically the best: %1 (%2 points) · still try at random %3 % · remember %4 moves",
                "Cobras DQN (aprendem jogando) · historicamente a melhor: %1 (%2 pontos) · ainda tentam ao acaso %3 % · lembram %4 jogadas"),
             {words(*top), std::to_string(top->bestScore()), std::to_string(random), num(memory)}),
-        colorOf(top->id), now, true, REPORT_MS);
+        colorOf(top->id), now, Voice::INFO, true, REPORT_MS);
 }
 
 void Watch::best(int64_t now) {
@@ -267,19 +321,19 @@ void Watch::best(int64_t now) {
                "Historically the best human player: %1 · %2 points (%3) · %4 games",
                "Historicamente o melhor jogador humano: %1 · %2 pontos (%3) · %4 partidas"),
             {p->name, num(p->best), p->bestDay, std::to_string(p->games)}),
-        GOLD, now, true, REPORT_MS);
+        GOLD, now, Voice::INFO, true, REPORT_MS);
 }
 
 void Watch::hint(int64_t now) {
     say(tr("Para ver todas las posiciones en detalle: Start", "To see every snake's standings in detail: Start",
            "Para ver todas as posições em detalhe: Start"),
-        WHITE, now, true, REPORT_MS);
+        WHITE, now, Voice::INFO, true, REPORT_MS);
 }
 
 void Watch::fact(int64_t now) {
     int k = fact_++;
     const Fact& f = ctx_.dqnOnly && k % 3 == 0 ? DQN_ONLY : FACTS[k % FACT_COUNT];
-    say(tr(f.es, f.en, f.pt), WHITE, now, true, LONG_MS);
+    say(tr(f.es, f.en, f.pt), WHITE, now, Voice::INFO, true, LONG_MS);
 }
 
 }  // namespace game

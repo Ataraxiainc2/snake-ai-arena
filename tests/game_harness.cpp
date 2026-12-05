@@ -74,6 +74,13 @@ int battery(int* charging) {
 }
 #endif
 
+// The voice: each line printed; it is free again at once (the game still waits a second between lines).
+int speak(const char* t) {
+    std::printf("[voice] %s\n", t);
+    return 1;
+}
+int speaking() { return 0; }
+
 void writePpm(const std::string& file, const std::vector<uint32_t>& px, int w, int h) {
     FILE* f = std::fopen(file.c_str(), "wb");
     if (!f) return;
@@ -124,6 +131,8 @@ int main(int argc, char** argv) {
     host.thermal_status = thermal;
     host.thermal_headroom = headroom;
     host.battery = battery;
+    host.speak = speak;
+    host.speaking = speaking;
     void* game = g->create(&host);
     if (!game) return 1;
     std::vector<uint32_t> px(size_t(g->width) * size_t(g->height));
@@ -139,6 +148,7 @@ int main(int argc, char** argv) {
     int end = play + seconds * fps;
     std::vector<Press> presses = {{play, GD_START}, {end, GD_START}, {end + 20, GD_DOWN}, {end + 40, GD_B},
                                   {end + 70, GD_START}, {end + 90, GD_RIGHT}, {end + 110, GD_A}};
+    if (humans > 0 && seconds >= 20) presses.push_back({end - 3 * fps, GD_Y});  // the last 3 s under the spotlight
     std::vector<std::pair<int, std::string>> shots = {
         {5, "setup"}, {play + 2, "preparing"}, {end - 1, "playing"}, {end + 30, "menu"}, {end + 140, "final"}};
     for (int k = 1; k < seconds / 5; k++) shots.push_back({play + k * 5 * fps, "play_" + std::to_string(k * 5) + "s"});

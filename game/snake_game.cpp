@@ -30,7 +30,7 @@ constexpr uint32_t BG = 0x0E1216, PANEL = 0x000000, WHITE = 0xFFFFFF, DIM = 0x90
 
 enum Screen { SETUP, KEYBOARD, MATCH, MENU, FINAL };
 
-enum Row { PLAYERS, SNAKES, BOARD, RIVALS, SPEED, FOOD, BUDGET, RANKING, NAMES, PLAY, ROWS };
+enum Row { PLAYERS, SNAKES, BOARD, RIVALS, SPEED, FOOD, BUDGET, RANKING, VOICE, NAMES, PLAY, ROWS };
 
 // Buttons pressed this frame (edges) with auto-repeat on the directions; the stick counts as the d-pad.
 struct Pads {
@@ -109,6 +109,8 @@ struct Game {
     int finalScroll = 0;
     std::vector<std::pair<std::string, uint32_t>> report;
     int64_t lastFrame = 0;
+    int64_t frameNo = 0;     // frames drawn, for what pulses
+    bool spotlight = false;  // Y: every snake but the players' dimmed
     std::string lastMatch;  // one line about the last match, for the setup
     std::string bestPlayer;
 
@@ -166,6 +168,7 @@ struct Game {
                 return s.lockedBudget ? tr("fijo (torneos)", "fixed (tournaments)", "fixo (torneios)")
                                       : tr("medido en este equipo", "measured on this device", "medido neste aparelho");
             case RANKING: return s.showRanking ? tr("sí", "yes", "sim") : tr("no", "no", "não");
+            case VOICE: return s.voice ? tr("sí", "yes", "sim") : tr("no", "no", "não");
             case NAMES:
                 if (s.humans == 0) return "—";
                 return fmt(tr("Jugador %1: %2", "Player %1: %2", "Jogador %1: %2"), {std::to_string(namePlayer + 1), s.nameOf(namePlayer)});
@@ -183,6 +186,7 @@ struct Game {
             case FOOD: return tr("Comida", "Food", "Comida");
             case BUDGET: return tr("Tiempo de pensar", "Thinking budget", "Tempo de pensar");
             case RANKING: return tr("Posiciones en juego", "Standings in game", "Posições no jogo");
+            case VOICE: return tr("Voz (mensajes leídos)", "Voice (messages read aloud)", "Voz (mensagens lidas)");
             case NAMES: return tr("Nombres", "Names", "Nomes");
             default: return "";
         }
@@ -209,6 +213,7 @@ struct Game {
             case FOOD: s.food = (s.food + d + Settings::FOODS) % Settings::FOODS; break;
             case BUDGET: s.lockedBudget = !s.lockedBudget; break;
             case RANKING: s.showRanking = !s.showRanking; break;
+            case VOICE: s.voice = !s.voice; break;
             case NAMES:
                 if (s.humans > 0) namePlayer = (namePlayer + d + s.humans) % s.humans;
                 break;
@@ -230,7 +235,7 @@ struct Game {
         }
     }
 
-    static int rowY(int r) { return 96 + r * 44; }
+    static int rowY(int r) { return 92 + r * 40; }
 
     void setupInput() {
         uint32_t b = pads.any();
@@ -242,7 +247,7 @@ struct Game {
         else if (b & GD_START) startMatch();
         if (!pads.tap || screen != SETUP) return;
         for (int r = 0; r < ROWS; r++) {
-            if (pads.ty < rowY(r) - 4 || pads.ty >= rowY(r) + 40) continue;
+            if (pads.ty < rowY(r) - 3 || pads.ty >= rowY(r) + 37) continue;
             if (r == PLAY) {
                 startMatch();
             } else if (row != r) {
@@ -262,7 +267,7 @@ struct Game {
         for (int r = 0; r < ROWS; r++) {
             int y = rowY(r);
             bool sel = r == row;
-            if (sel) c.fill(300, y - 4, 960, 40, SELECT);
+            if (sel) c.fill(300, y - 3, 960, 37, SELECT);
             if (r == PLAY) {
                 c.text(W / 2, y, std::string("▶ ") + tr("Jugar", "Play", "Jogar"), sel ? GOLD : WHITE, Size::LARGE, Align::CENTER);
                 continue;
@@ -418,6 +423,7 @@ struct Game {
             if (std::abs(dx) > 2 * cs || std::abs(dy) > 2 * cs)
                 m.steer(0, std::abs(dx) > std::abs(dy) ? (dx < 0 ? 2 : 3) : (dy < 0 ? 0 : 1));
         }
+        if ((b & GD_Y) && m.humans() > 0) spotlight = !spotlight;
         bool menuTap = pads.tap && pads.tx > W - 90 && pads.ty < 90;
         if (m.episodeEnded() && ((b & GD_A) || (pads.tap && !menuTap))) m.goOn();
         if ((b & GD_START) || menuTap) {
@@ -427,14 +433,39 @@ struct Game {
         }
     }
 
-    static void drawBoard(Canvas& c, const Snapshot& s) {
+    // 40% of a colour: the other snakes under the spotlight
+    static uint32_t dimmed(uint32_t c) {
+        return (((c >> 16) & 0xFF) * 2 / 5) << 16 | (((c >> 8) & 0xFF) * 2 / 5) << 8 | (c & 0xFF) * 2 / 5;
+    }
+
+    static void drawBoard(Canvas& c, const Snapshot& s, bool spotlight) {
         c.clear(0x000000);
         int cs, ox, oy;
         geometry(s, cs, ox, oy);
         for (int y = 0; y < s.height; y++) {
             const uint32_t* cells = s.cells.data() + size_t(y) * size_t(s.width);
             for (int x = 0; x < s.width; x++)
-                if (cells[x]) c.fill(ox + x * cs, oy + y * cs, cs, cs, cells[x]);
+                if (cells[x]) c.fill(ox + x * cs, oy + y * cs, cs, cs, spotlight && cells[x] != WHITE ? dimmed(cells[x]) : cells[x]);
+        }
+    }
+
+    // Each player's snake, always: a white outline round the whole body, its own colour inside, and a ring that
+    // breathes round the head once a second (the name too while the board holds).
+    void drawPlayers(Canvas& c, const Snapshot& s, bool hold) const {
+        int cs, ox, oy;
+        geometry(s, cs, ox, oy);
+        for (auto& h : s.humans) {
+            if (h.body.empty()) continue;
+            for (int cell : h.body) c.fill(ox + (cell % s.width) * cs - 1, oy + (cell / s.width) * cs - 1, cs + 2, cs + 2, WHITE);
+            for (int cell : h.body) c.fill(ox + (cell % s.width) * cs, oy + (cell / s.width) * cs, cs, cs, s.cells[size_t(cell)]);
+            int x = ox + (h.head % s.width) * cs + cs / 2, y = oy + (h.head / s.width) * cs + cs / 2;
+            double phase = double(frameNo % FPS) / FPS;
+            int r = cs * 5 + int(cs * 4 * (0.5 - 0.5 * std::cos(6.283185307179586 * phase)));
+            c.frame(x - r, y - r, 2 * r, 2 * r, 3, h.color);
+            if (hold) {
+                int big = std::max(18, cs * 6);
+                c.text(x, std::max(0, y - big - 30), h.name, h.color, Size::TEXT, Align::CENTER);
+            }
         }
     }
 
@@ -455,18 +486,9 @@ struct Game {
             return;
         }
         const Snapshot& s = *snap;
-        drawBoard(c, s);
-        int cs, ox, oy;
-        geometry(s, cs, ox, oy);
         bool hold = m.holdFrames() > 0;
-        // while the board holds, a ring and a name show where each player's snake is
-        for (auto& h : s.humans) {
-            if (h.head < 0 || !hold) continue;
-            int x = ox + (h.head % s.width) * cs + cs / 2, y = oy + (h.head / s.width) * cs + cs / 2;
-            int r = std::max(18, cs * 4);
-            c.frame(x - r, y - r, 2 * r, 2 * r, 3, h.color);
-            c.text(x, std::max(0, y - r - 30), h.name, h.color, Size::TEXT, Align::CENTER);
-        }
+        drawBoard(c, s, spotlight);
+        drawPlayers(c, s, hold);
         // messages at the top centre
         int y = 6;
         const int textWidth = 1100;
@@ -478,8 +500,14 @@ struct Game {
             c.paragraph(W / 2 - textWidth / 2, y + 3, textWidth, msg.text, msg.color, Size::TEXT, Align::CENTER);
             y += height + 2;
         }
-        // the players' points, bottom left
+        // the players' points, bottom left, and how to light up their snakes
         int py = H - 8 - int(s.humans.size()) * 30;
+        if (!s.humans.empty()) {
+            std::string hint = spotlight ? tr("Y: ver todas", "Y: show all", "Y: ver todas")
+                                         : tr("Y: destacar tu serpiente", "Y: spotlight your snake", "Y: destacar sua cobra");
+            c.blend(4, py - 24, Canvas::textWidth(hint, Size::SMALL) + 12, 20, PANEL, 140);
+            c.text(10, py - 22, hint, DIM, Size::SMALL);
+        }
         for (auto& h : s.humans) {
             std::string t = h.name + ": " + std::to_string(h.score);
             if (h.episodeBest > h.score)
@@ -595,7 +623,7 @@ struct Game {
 
     void drawMenu(Canvas& c) {
         auto snap = match->snapshot();
-        if (snap) drawBoard(c, *snap);
+        if (snap) drawBoard(c, *snap, spotlight);
         else c.clear(BG);
         c.blend(0, 0, W, H, PANEL, 215);
         c.text(W / 2, 12, tr("Posiciones de este episodio", "This episode's standings", "Posições deste episódio"), GOLD, Size::LARGE,
@@ -691,12 +719,25 @@ struct Game {
                Size::TEXT, Align::CENTER);
     }
 
+    // ---- the voice ----
+
+    int64_t nextLineAt = 0;  // frame: a second between two lines, so the voice never cuts one off
+
+    // One line at a time, when the phone's voice is free (and the player wants it).
+    void speak() {
+        if (!settings.voice || !host->speak || !host->speaking || frameNo < nextLineAt) return;
+        if (match->state() != Match::State::PLAYING || host->speaking()) return;
+        std::string line = match->nextToSpeak();
+        if (!line.empty() && host->speak(line.c_str())) nextLineAt = frameNo + FPS;
+    }
+
     // ---- one frame ----
 
     int frame(const gd_input& in, const gd_frame& f) {
         int64_t now = steadyNs();
         bool gap = lastFrame != 0 && now - lastFrame > GAP_NS;
         lastFrame = now;
+        frameNo++;
         pads.read(in);
         updates->poll();
         switch (screen) {
@@ -706,7 +747,10 @@ struct Game {
             case MENU: menuInput(); break;
             case FINAL: finalInput(); break;
         }
-        if (screen == MATCH && match) match->frame(FPS, gap);
+        if (screen == MATCH && match) {
+            match->frame(FPS, gap);
+            speak();
+        }
         Canvas c(f.pixels, f.width, f.height, int(f.pitch / 4));
         switch (screen) {
             case SETUP: drawSetup(c); break;

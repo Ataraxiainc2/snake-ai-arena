@@ -1,4 +1,4 @@
-# Hand-off: phase 3 done (the ROM on ISSAGAMDROID), waiting for DAN's test
+# Hand-off: phase 3 done (the ROM on ISSAGAMDROID), DAN's 400-snake fixes in, waiting for his retest
 
 ## State (phase 3, 2026-12-05)
 
@@ -42,8 +42,35 @@ fuel); the phone did not warm in 3 minutes, so the heat cap never acted and the 
 shell cannot read the battery files either (battery -1 in the harness); in EmuGaMind the player passes the battery
 (GET_DEVICE_POWER). Still to see: a long game (20+ minutes) on the phone in EmuGaMind, to watch the heat cap work.
 
-Open: no voice and no AI tactics analysis (the Kotlin game had both); the manifest URL in `make_rom.py` is a placeholder
-until this repository and its release exist (item 4 below); the game saves its files at unload and when a match ends.
+Open: no AI tactics analysis (the Kotlin game had it); the manifest URL in `make_rom.py` is a placeholder until this
+repository and its release exist (item 4 below); the game saves its files at unload and when a match ends.
+
+### After DAN's first test at 400 snakes (2026-12-05)
+
+DAN played 388 placed snakes (19 tactics, 368 DQN, him). Four fixes:
+
+- **Colours.** `game/looks.*`: 24 colours (the 4 players' + 20 picked in Lab, lightness >= 50, far from the white
+  food and the alert red; closest pair 21 dE). Players and tactics get plain colours; the DQN snakes take patterns:
+  two colours alternating (276), a-a-b (552), b-a (276), then three (12,144). A segment keeps its colour as the snake
+  moves (`look.at(frame - k)`). Never falls back to one colour; `tests/looks_test.cpp` checks 50/400/600/2000.
+- **Your snake.** A white outline on the body, a pulsing ring around the head, and Y (pad) for a
+  spotlight that dims every other snake to 40% (the food stays white). No 2x camera: at 8 px cells the whole board
+  fits and the ring finds the head; a camera would hide the rest of the match.
+- **Voice.** ABI 2 (`gamdroid.h`): `speak()` and `speaking()`; the core asks EmuGaMind, which reads the line with the
+  phone's voice in the app's language. `Watch` keeps a queue (player > game > info > rivals, each fresh for 8/15/90/6
+  s, at most 6), one line per second at most; model names are read as words. A rule milestone (100/200/300 points) is
+  read the first time a rival reaches it, then only shown. On by default, VOICE row in the setup.
+- **Compute.** `Arena::tick` observes the DQN and human snakes on worker threads, explores serially (one RNG stream,
+  list order) and runs the network forward passes on worker threads with per-thread scratch. The digests are
+  identical with 1 and 8 threads (`tests/digests_seed7.txt`). Training is unchanged (serial).
+
+S25 Ultra, 400 snakes + 1 player, 180 s, over adb, old build then new, EmuGaMind also open on the phone (~60% of a
+core):
+
+| Build | Turn ms avg / max | CPU (user+sys / real) | Fuel per call | Device fuel/ms | AP / skin C, status |
+|---|---|---|---|---|---|
+| Before | 17.1 / 44.9 | 69.5 s / 195 s = 0.36 cores | 1,254,081 | 595,689 | 35.0-36.3 / 32.9-33.2, 0 |
+| After | 6.9 / 34.9 | 61.5 s / 195 s = 0.32 cores | 1,484,633 | 705,201 | 33.4-36.1 / 32.4-33.0, 0 |
 
 
 ## State (phase 2, 2026-12-05)

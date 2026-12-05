@@ -5,7 +5,6 @@
 #include <filesystem>
 #include <random>
 
-#include "palette.h"
 #include "telemetry.h"
 #include "text.h"
 
@@ -140,8 +139,9 @@ bool Match::prepare() {
     arena_->events = &events_;
     arena_->onEpisodeEnd = [this] { save(true); };
     arena_->beforeNewEpisode = [this] { beforeNewEpisode(); };
-    colors_ = sbr::Palette::forSnakes(arena_->snakes);
-    for (auto& c : colors_) c &= 0xFFFFFF;
+    looks_ = looksFor(arena_->snakes);
+    colors_.clear();
+    for (auto& l : looks_) colors_.push_back(l.c[0]);
     players_ = std::make_unique<Players>(saveDir_ + "/players.json");
     std::vector<std::string> names;
     for (int i = 0; i < humans_; i++) names.push_back(settings_.nameOf(i));
@@ -162,7 +162,7 @@ bool Match::prepare() {
                             "The tactics could not be loaded: only DQN snakes play",
                             "Não foi possível carregar as táticas: jogam só cobras DQN"),
                          ALERT, 0, 10000);
-    watch_->announce(budget_.describe(), 0xB0BEC5, 0, 10000);
+    watch_->announce(budget_.describe(), 0xB0BEC5, 0, 10000, false);
     standings_ = sbr::Standings::of(*arena_, [this](const sbr::Snake& s) {
         return s.kind == sbr::Kind::TACTIC ? sbr::Standings::shortName(s.name) : nameOf(s);
     });
@@ -259,7 +259,7 @@ void Match::step() {
         refresh(budget_, host_);
         a.setFuel(budget_.perCall);
         if (budget_.perCall < before * 9 / 10 || budget_.perCall > before * 11 / 10)
-            watch_->announce(budget_.describe(), 0xB0BEC5, now);
+            watch_->announce(budget_.describe(), 0xB0BEC5, now, Watch::MESSAGE_MS, false);
     }
     if (now - savedAt_ >= SAVE_MS) {
         savedAt_ = now;
@@ -281,10 +281,12 @@ void Match::publish(bool standings) {
     bool blink = (playMs_ / BLINK_MS) % 2 == 0;
     for (auto& sp : a.snakes) {
         const sbr::Snake& sn = *sp;
-        uint32_t c = colors_[size_t(sn.id)];
+        const Look& look = looks_[size_t(sn.id)];
+        uint32_t c = look.c[0];
+        // a cell keeps its colour as the snake moves on: numbered by the turn it became the head
         for (int k = sn.body.size() - 1; k >= 1; k--) {
             int cell = sn.body[k];
-            if (cell >= 0) s->cells[size_t(cell)] = c;
+            if (cell >= 0) s->cells[size_t(cell)] = look.at(a.frame - k);
         }
         int head = sn.body.head();
         if (head >= 0) s->cells[size_t(head)] = blink && (sn.warning || a.frame < sn.flashUntil) ? ALERT : brighter(c);
@@ -300,6 +302,9 @@ void Match::publish(bool standings) {
         h.episodeBest = sn.episodeBest;
         h.color = colors_[size_t(i)];
         h.name = settings_.nameOf(i);
+        if (sn.alive)
+            for (int k = 0; k < sn.body.size(); k++)
+                if (sn.body[k] >= 0) h.body.push_back(sn.body[k]);
         s->humans.push_back(h);
     }
     s->turn = a.frame;

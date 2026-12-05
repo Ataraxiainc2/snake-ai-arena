@@ -22,6 +22,12 @@ public:
     explicit Brain(int64_t seed, int hidden = 64);
 
     int choose(Snake& s, const std::vector<int>& valid);
+    // choose in two halves, so the network runs on several threads while every draw keeps its order. explore, in list
+    // order: the shielded moves (into allowed/n) and the exploration draw; a move, or -1 when the network decides.
+    int explore(const Snake& s, const std::vector<int>& valid, int allowed[4], int& n);
+    // The network's best allowed move. Reads only the weights, so several threads may call it at once; scratch holds
+    // 2 * hidden floats of the caller's.
+    int exploit(const Snake& s, const int allowed[4], int n, float* scratch) const;
     void remember(Snake& s, double reward, bool died);
     void trainStep();
 
@@ -73,7 +79,8 @@ private:
     std::vector<char> bufD_;
     int head_ = 0;
     float q_[4] = {}, qn_[4] = {}, qt_[4] = {};
-    int allowed_[4] = {}, toward_[4] = {};
+    int allowed_[4] = {};
+    std::vector<float> chooseScratch_;
     int batch_[BATCH] = {};
     std::vector<float> a1_, a2_;
 };

@@ -145,6 +145,14 @@ private:
     std::atomic<int> humanDirs_[Rules::MAX_HUMANS];
     std::vector<std::unique_ptr<Features>> features_;  // one per thread, [0] = the game thread's
     std::vector<int> tacticIdx_;
+    std::vector<int> otherIdx_;    // the DQN snakes and the players, observed together on all threads
+    std::vector<int> exploitIdx_;  // this turn's DQN snakes whose move the network picks
+    struct DqnMoves {
+        int allowed[4];
+        int n;
+    };
+    std::vector<DqnMoves> dqnMoves_;              // per snake: its shielded moves this turn
+    std::vector<std::vector<float>> netScratch_;  // per thread: the network's activations
     std::unique_ptr<Workers> pool_;
 
 public:

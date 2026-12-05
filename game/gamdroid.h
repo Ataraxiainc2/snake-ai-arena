@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define GAMDROID_ABI 1
+#define GAMDROID_ABI 2
 #define GAMDROID_PADS 4
 
 // The pad's buttons as bits of gd_input::buttons, named as on an Xbox pad (A at the bottom, B on the right).
@@ -67,6 +67,11 @@ struct gd_host {
     float (*thermal_headroom)(int seconds);
     // The battery's charge, 0 to 100, or -1 unknown; *charging is set to 1 while on power.
     int (*battery)(int* charging);
+    // Reads `text` aloud with the phone's voice, in the app's language (lang). 1 when taken, 0 when the voice is
+    // still speaking or the player has none; nothing is queued, so a game offers its next line when speaking() is 0.
+    int (*speak)(const char* text);
+    // 1 while the voice reads a line.
+    int (*speaking)(void);
 };
 
 // Where the game draws: 32-bit pixels 0x00RRGGBB, `pitch` bytes from one row to the next.

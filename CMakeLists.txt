@@ -48,7 +48,7 @@ if(SBR_RUNNER)
 endif()
 
 if(SBR_GAME)
-  set(SBR_GAME_SOURCES game/budget.cpp game/canvas.cpp game/json.cpp game/match.cpp game/records.cpp game/sha256.cpp
+  set(SBR_GAME_SOURCES game/budget.cpp game/canvas.cpp game/json.cpp game/looks.cpp game/match.cpp game/records.cpp game/sha256.cpp
       game/snake_game.cpp game/text.cpp game/updates.cpp game/watch.cpp)
   set_source_files_properties(${SBR_GAME_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wshadow")
   if(ANDROID)
@@ -64,6 +64,12 @@ if(SBR_GAME)
   add_executable(game_harness tests/game_harness.cpp ${SBR_GAME_SOURCES})
   target_include_directories(game_harness PRIVATE game)
   target_link_libraries(game_harness PRIVATE sbr_engine sbr_loader)
+  if(NOT ANDROID)
+    # every snake's look its own on a crowded board
+    add_executable(looks_test tests/looks_test.cpp game/looks.cpp)
+    target_include_directories(looks_test PRIVATE game)
+    target_link_libraries(looks_test PRIVATE sbr_engine)
+  endif()
   if(ANDROID)
     target_link_libraries(game_harness PRIVATE android)
     target_link_options(game_harness PRIVATE -static-libstdc++)

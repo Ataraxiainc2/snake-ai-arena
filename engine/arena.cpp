@@ -97,11 +97,12 @@ Arena::Arena(const ArenaConfig& c, const std::vector<TacticEntry*>& tactics, Bra
         if (s.entry) createTactic(s);
     }
     for (int i = 0; i < cfg.foods; i++) addFood(randomCell());
-    for (auto& s : snakes)
-        if (s->kind == Kind::TACTIC) tacticIdx_.push_back(s->id);
+    for (auto& s : snakes) (s->kind == Kind::TACTIC ? tacticIdx_ : otherIdx_).push_back(s->id);
+    dqnMoves_.resize(snakes.size());
     int threads = std::clamp(cfg.threads, 1, std::max(1, int(snakes.size())));
     if (threads > 1) pool_ = std::make_unique<Workers>(threads);
     for (int t = 0; t < threads; t++) features_.push_back(std::make_unique<Features>(*this));
+    if (brain_) netScratch_.assign(size_t(threads), std::vector<float>(size_t(2 * brain_->hidden)));
     updateCodeFactors();
 }
 
@@ -277,23 +278,50 @@ void Arena::tick() {
         else for (int k = 0; k < int(tacticIdx_.size()); k++) body(0, k);
         lastDecideNanos = now() - d0;
     }
+    // The DQN snakes and the players see the board as it stands before anyone moves, each only its own fields
+    // changing: observed on all threads.
+    std::function<void(int, int)> look = [&](int w, int k) {
+        Snake& s = *snakes[size_t(otherIdx_[size_t(k)])];
+        observe(s, *features_[size_t(w)], s.kind == Kind::DQN || needFull);
+    };
+    if (pool_) pool_->run(int(otherIdx_.size()), look);
+    else for (int k = 0; k < int(otherIdx_.size()); k++) look(0, k);
+    // In list order, as one random stream: the tactics' bookkeeping, the players' steering and each DQN snake's
+    // shield and exploration draw.
+    exploitIdx_.clear();
     for (auto& sp : snakes) {
         Snake& s = *sp;
         switch (s.kind) {
             case Kind::TACTIC: applyTacticChoice(s); break;
-            case Kind::DQN:
-                observe(s, *features_[0], true);
-                s.dir = brain_ ? brain_->choose(s, validMoves(s)) : validMoves(s)[0];
+            case Kind::DQN: {
+                if (!brain_) {
+                    s.dir = validMoves(s)[0];
+                    break;
+                }
+                DqnMoves& m = dqnMoves_[size_t(s.id)];
+                int move = brain_->explore(s, validMoves(s), m.allowed, m.n);
+                if (move >= 0) s.dir = move;
+                else exploitIdx_.push_back(s.id);
                 break;
+            }
             case Kind::HUMAN: {
-                observe(s, *features_[0], needFull);
                 int d = humanDirs_[s.id].load();
                 if (d >= 0 && !(s.body.size() >= 2 && d == Rules::OPPOSITE[s.dir])) s.dir = d;
                 break;
             }
         }
-        s.prevAction = s.dir;
     }
+    // The network's picks read only its weights: on all threads.
+    if (!exploitIdx_.empty()) {
+        std::function<void(int, int)> pick = [&](int w, int k) {
+            Snake& s = *snakes[size_t(exploitIdx_[size_t(k)])];
+            const DqnMoves& m = dqnMoves_[size_t(s.id)];
+            s.dir = brain_->exploit(s, m.allowed, m.n, netScratch_[size_t(w)].data());
+        };
+        if (pool_) pool_->run(int(exploitIdx_.size()), pick);
+        else for (int k = 0; k < int(exploitIdx_.size()); k++) pick(0, k);
+    }
+    for (auto& s : snakes) s->prevAction = s->dir;
     // 2. move
     for (auto& s : snakes)
         if (s->alive) move(*s);
