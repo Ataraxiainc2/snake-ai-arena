@@ -78,7 +78,8 @@ became noise). Changes:
 - **Two tiers of solid colours** (`game/looks.*`, `tests/looks_test.cpp`). The players and the AI models: vivid, one
   each, 20 apart in CIELAB (closest pair 21 dE, lightness >= 50). The DQN snakes: 24 muted tones (saturation 0.3-0.4,
   CIELAB lightness 40 or 46, below every contestant), none within 35 degrees of a player's hue; they may share a tone
-  (the ranking names them). Heads are the body colour lightened (55% toward white for contestants, 25% for learners).
+  (the ranking names them). The AI models also keep 25 degrees clear of a player's hue (34 with DAN's green). Heads are
+  the body colour lightened (55% toward white for contestants, 25% for learners).
 - **Bodies as paths.** `Snapshot::links` marks which neighbour is the same snake's next segment; a body cell is drawn
   one pixel smaller (cs/5) and joined to its next segment, so touching snakes read as two; heads and food fill the cell.
 - **Your snake.** Always: a 2 px white outline (black-edged) round the whole body in its own colours (even where

@@ -36,8 +36,12 @@ int main() {
         }
         auto looks = looksFor(snakes);
         std::set<uint32_t> vivid;
-        double closest = 1e9, darkestVivid = 1e9, lightestMuted = 0, playerGap = 360;
+        double closest = 1e9, darkestVivid = 1e9, lightestMuted = 0, playerGap = 360, rivalGap = 360;
         bool reserved = true;
+        auto gap = [&](uint32_t c) {
+            double d = std::fabs(hueOf(c) - hueOf(looks[0].body));
+            return std::min(d, 360 - d);
+        };
         for (size_t i = 0; i < looks.size(); i++) {
             const Look& l = looks[i];
             if (i <= 19) {
@@ -45,17 +49,18 @@ int main() {
                 vivid.insert(l.body);
                 darkestVivid = std::min(darkestVivid, lightness(l.body));
                 reserved = reserved && l.vivid && l.body != 0xFFFFFF && l.body != 0xFF3232;
+                if (i > 0) rivalGap = std::min(rivalGap, gap(l.body));
             } else {
                 lightestMuted = std::max(lightestMuted, lightness(l.body));
-                double d = std::fabs(hueOf(l.body) - hueOf(looks[0].body));
-                playerGap = std::min(playerGap, std::min(d, 360 - d));
+                playerGap = std::min(playerGap, gap(l.body));
                 reserved = reserved && !l.vivid;
             }
         }
-        bool ok = vivid.size() == 20 && closest >= 15 && lightestMuted < darkestVivid && playerGap >= 30 && reserved;
+        bool ok = vivid.size() == 20 && closest >= 15 && lightestMuted < darkestVivid && playerGap >= 30 && rivalGap >= 20 &&
+                  reserved;
         std::printf("%5d snakes: %zu contestant colours (closest %.1f dE), learners' lightness <= %.1f < %.1f, "
-                    "learners %.0f deg from the player's hue %s\n",
-                    n, vivid.size(), closest, lightestMuted, darkestVivid, playerGap, ok ? "ok" : "FAILED");
+                    "learners %.0f and AI models %.0f deg from the player's hue %s\n",
+                    n, vivid.size(), closest, lightestMuted, darkestVivid, playerGap, rivalGap, ok ? "ok" : "FAILED");
         failures += !ok;
     }
     std::printf("%zu learner tones with one player\n", mutedColors({sbr::Palette::HUMANS[0] & 0xFFFFFF}).size());

@@ -11,7 +11,8 @@ namespace {
 
 constexpr int VIVID = 24;             // the players' four and 20 more
 constexpr int MUTED_HUES = 15;        // learners' hues, every 24 degrees
-constexpr double PLAYER_HUE_GAP = 35; // degrees kept clear around each player's hue
+constexpr double PLAYER_HUE_GAP = 35; // degrees kept clear of each player's hue by the learners
+constexpr double RIVAL_HUE_GAP = 25;  // and by the AI models
 // The learners' two tones: low saturation and a set CIELAB lightness, darker than every contestant (50 or more).
 constexpr double MUTED[2][2] = {{0.40, 40}, {0.30, 46}};  // saturation, lightness
 
@@ -80,8 +81,6 @@ std::vector<uint32_t> mutedColors(const std::vector<uint32_t>& players) {
 std::vector<Look> looksFor(const std::vector<std::unique_ptr<sbr::Snake>>& snakes) {
     std::vector<uint32_t> humans, vivid;
     for (uint32_t c : sbr::Palette::HUMANS) humans.push_back(c & 0xFFFFFF);
-    for (uint32_t c : sbr::Palette::colors(VIVID - int(humans.size()), {std::begin(sbr::Palette::HUMANS), std::end(sbr::Palette::HUMANS)}))
-        vivid.push_back(c & 0xFFFFFF);
     std::vector<Look> looks(snakes.size());
     std::vector<uint32_t> players;
     std::vector<bool> done(snakes.size(), false);
@@ -95,6 +94,17 @@ std::vector<Look> looksFor(const std::vector<std::unique_ptr<sbr::Snake>>& snake
             give(i, humans[i], true);
             players.push_back(humans[i]);
         }
+    // the vivid colours, farthest apart first, keeping clear of the players' hues while enough do
+    const int wanted = VIVID - int(humans.size());
+    std::vector<uint32_t> near;
+    for (uint32_t c : sbr::Palette::colors(2 * wanted, {std::begin(sbr::Palette::HUMANS), std::end(sbr::Palette::HUMANS)})) {
+        c &= 0xFFFFFF;
+        bool clear = true;
+        for (uint32_t pc : players) clear = clear && hueGap(hueOf(c), hueOf(pc)) >= RIVAL_HUE_GAP;
+        (clear && int(vivid.size()) < wanted ? vivid : near).push_back(c);
+    }
+    for (uint32_t c : near)
+        if (int(vivid.size()) < wanted) vivid.push_back(c);
     // the AI models, one vivid colour each (round again past 20: two models then share one)
     size_t next = 0;
     bool tactics = false;
