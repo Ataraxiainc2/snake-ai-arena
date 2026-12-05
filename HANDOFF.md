@@ -1,4 +1,4 @@
-# Hand-off: phase 3 done (the ROM on ISSAGAMDROID), DAN's second 400-snake round in, waiting for his retest
+# Hand-off: phase 3 done (the ROM on ISSAGAMDROID); DAN's three 400-snake rounds in
 
 ## State (phase 3, 2026-12-05)
 
@@ -82,7 +82,7 @@ became noise). Changes:
   the body colour lightened (55% toward white for contestants, 25% for learners).
 - **Bodies as paths.** `Snapshot::links` marks which neighbour is the same snake's next segment; a body cell is drawn
   one pixel smaller (cs/5) and joined to its next segment, so touching snakes read as two; heads and food fill the cell.
-- **Your snake.** Always: a 2 px white outline (black-edged) round the whole body in its own colours (even where
+- **Your snake** (round 2, replaced in round 3). Always: a 2 px white outline (black-edged) round the whole body in its own colours (even where
   another snake crosses it) and a white/black ring breathing round the head (r 26-40 px). Y: a 1.2 s burst (the rest
   dimmed to 30%, a big ring closing on the head). X: a follow camera, cells twice the size, centred on the head and
   wrapping round the board as the board does; X again shows the whole board.
@@ -91,6 +91,19 @@ became noise). Changes:
   both are the device's per-call time. The 5-10x gap CORES saw was the 8 threads: 646k fuel/ms is all threads, ~80k
   per thread, which matches the measured 0.07-0.17 ms average calls (no hidden overhead outside the call). MAI Code
   sizes its search by nanosLeft() (48 cells under 0.3 ms): it now searches wider on phones.
+
+### After DAN's third test (2026-12-05): ISSAGAMDROID tested once these are in
+
+"Está bien que el color resalte para mi serpiente... ya no necesita el círculo... No la hagas más ancha que las demás".
+
+- **Your snake** (replaces the outline and ring above): exactly the other snakes' path (same width, same 1 px inset),
+  drawn again on top in its own vivid colour so a crossing snake never hides it, with its light head. Y's burst and
+  X's follow camera stay.
+- **Singular counts.** `counted(n, NOUN)` (`game/text.*`) writes a count with its noun, singular for exactly one, in
+  es/en/pt: points, foods, snakes, turns, episodes, games, threads, tactics, moves; "1 punto de comida disponible".
+- Telemetry of the test (CORES): 4,470 turns, 0 timeouts/errors/invalid/over_budget, budget_ms 16.8, tactics' max fuel
+  25k of 1.25M; MAI Code's best went from 235 to 274 with the wider search. The first test ran ~28 min (24,921 turns)
+  at 34.6 C skin max, thermal 0: the heat cap never had to act on the S25.
 
 
 ## State (phase 2, 2026-12-05)

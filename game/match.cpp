@@ -106,9 +106,8 @@ bool Match::prepare() {
     plan_.bundleSha = source_.sha256;
     double rate = 0;
     if (!plan_.locked && !tactics.empty()) {
-        note(fmt(tr("Midiendo este equipo con %1 tácticas en %2 hilos…", "Measuring this device with %1 tactics on %2 threads…",
-                    "Medindo este aparelho com %1 táticas em %2 threads…"),
-                 {std::to_string(tactics.size()), std::to_string(plan_.threads)}));
+        note(fmt(tr("Midiendo este equipo con %1 en %2…", "Measuring this device with %1 on %2…", "Medindo este aparelho com %1 em %2…"),
+                 {counted((long long)tactics.size(), TACTICS), counted(plan_.threads, THREADS)}));
         rate = measureFuelPerMs(plan_);
         if (stopping_) return false;
     }

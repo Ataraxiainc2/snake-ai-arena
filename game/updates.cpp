@@ -182,10 +182,10 @@ TacticsSource Updates::rom() const { return rom_; }
 std::string Updates::status() const {
     std::lock_guard<std::mutex> g(lock_);
     std::string when = best_.built.size() >= 10 ? best_.built.substr(0, 10) : std::string("?");
-    std::string which = best_.updated ? fmt(tr("%1 tácticas, actualizadas (%2)", "%1 tactics, updated (%2)", "%1 táticas, atualizadas (%2)"),
-                                            {std::to_string(best_.tactics), when})
-                                      : fmt(tr("%1 tácticas, copia de la ROM (%2)", "%1 tactics, the ROM's copy (%2)", "%1 táticas, cópia da ROM (%2)"),
-                                            {std::to_string(best_.tactics), when});
+    std::string which = best_.updated ? fmt(tr("%1, actualizadas (%2)", "%1, updated (%2)", "%1, atualizadas (%2)"),
+                                            {counted(best_.tactics, TACTICS), when})
+                                      : fmt(tr("%1, copia de la ROM (%2)", "%1, the ROM's copy (%2)", "%1, cópia da ROM (%2)"),
+                                            {counted(best_.tactics, TACTICS), when});
     if (step_ == Step::MANIFEST || step_ == Step::BUNDLE)
         which += tr(" · buscando una versión nueva…", " · looking for a newer one…", " · procurando uma versão nova…");
     return which;

@@ -129,10 +129,10 @@ std::string Budget::describe() const {
     if (fuelPerMs <= 0)
         return fmt(tr("%1 de combustible por jugada (las reglas)", "%1 fuel per move (the rules')", "%1 de combustível por jogada (as regras)"),
                    {num(perCall)});
-    std::string s = fmt(tr("%1 de combustible por jugada · este equipo: %2/ms con %3 hilos · reglas: %4",
-                           "%1 fuel per move · this device: %2/ms on %3 threads · rules: %4",
-                           "%1 de combustível por jogada · este aparelho: %2/ms com %3 threads · regras: %4"),
-                        {num(perCall), num((long long)fuelPerMs), std::to_string(threads), num(rule)});
+    std::string s = fmt(tr("%1 de combustible por jugada · este equipo: %2/ms con %3 · reglas: %4",
+                           "%1 fuel per move · this device: %2/ms on %3 · rules: %4",
+                           "%1 de combustível por jogada · este aparelho: %2/ms com %3 · regras: %4"),
+                        {num(perCall), num((long long)fuelPerMs), counted(threads, THREADS), num(rule)});
     s += fmt(tr(" · %1 ms por jugada", " · %1 ms per move", " · %1 ms por jogada"), {game::fixed(callNanos / 1e6, 1)});
     if (heat < 1) s += fmt(tr(" · calor x%1", " · heat x%1", " · calor x%1"), {game::fixed(heat, 2)});
     if (battery < 1) s += fmt(tr(" · batería x%1", " · battery x%1", " · bateria x%1"), {game::fixed(battery, 2)});

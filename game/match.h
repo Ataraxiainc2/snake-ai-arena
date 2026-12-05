@@ -42,7 +42,7 @@ struct Snapshot {
         int head = -1, dir = 0, score = 0, episodeBest = 0;
         uint32_t color = 0, headColor = 0;
         std::string name;
-        std::vector<int> body;  // its cells, head first (outlined on the board so the player always finds it)
+        std::vector<int> body;  // its cells, head first (drawn again on top, so the player always sees it whole)
     };
     std::vector<Human> humans;
     int64_t turn = 0;

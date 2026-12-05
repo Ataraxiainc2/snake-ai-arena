@@ -129,16 +129,16 @@ struct Game {
         Players players(saveDir + "/players.json");
         bestPlayer.clear();
         if (const Player* p = players.best())
-            bestPlayer = fmt(tr("Mejor jugador humano: %1 · %2 puntos (%3)", "Best human player: %1 · %2 points (%3)",
-                                "Melhor jogador humano: %1 · %2 pontos (%3)"),
-                             {p->name, num(p->best), p->bestDay});
+            bestPlayer = fmt(tr("Mejor jugador humano: %1 · %2 (%3)", "Best human player: %1 · %2 (%3)",
+                                "Melhor jogador humano: %1 · %2 (%3)"),
+                             {p->name, counted(p->best, POINTS), p->bestDay});
         History h(saveDir + "/games.json");
         lastMatch.clear();
         if (h.matches().empty()) return;
         const Json& m = h.matches().front();
-        lastMatch = fmt(tr("Última partida: %1 · %2 serpientes · %3 turnos · %4", "Last match: %1 · %2 snakes · %3 turns · %4",
-                           "Última partida: %1 · %2 cobras · %3 turnos · %4"),
-                        {m.str("date"), num((long long)m.num("snakes")), num((long long)m.num("turns")), m["budget"].str("text")});
+        lastMatch = fmt(tr("Última partida: %1 · %2 · %3 · %4", "Last match: %1 · %2 · %3 · %4", "Última partida: %1 · %2 · %3 · %4"),
+                        {m.str("date"), counted((long long)m.num("snakes"), game::SNAKES), counted((long long)m.num("turns"), TURNS),
+                         m["budget"].str("text")});
     }
 
     // ---- setup ----
@@ -161,7 +161,7 @@ struct Game {
             case RIVALS:
                 return s.dqnOnly ? tr("solo serpientes DQN", "only DQN snakes", "só cobras DQN")
                                  : tr("modelos de IA y DQN", "AI models and DQN", "modelos de IA e DQN");
-            case SPEED: return fmt(tr("%1 turnos/s", "%1 turns/s", "%1 turnos/s"), {std::to_string(s.turnsPerSecond)});
+            case SPEED: return counted(s.turnsPerSecond, TURNS) + "/s";
             case FOOD:
                 return s.food == Settings::SCARCE   ? tr("escasa", "scarce", "escassa")
                        : s.food == Settings::PLENTY ? tr("abundante", "plenty", "abundante")
@@ -507,38 +507,36 @@ struct Game {
         }
     }
 
-    // Each player's snake, always, found at a glance among hundreds: a thick white outline (black-edged) round the
-    // whole body, its own colour inside, and round the head a white and black ring that breathes once a second,
-    // colours no snake wears. Y adds a burst: the others dim and a big ring closes in on the head. The name shows
-    // while the board holds.
+    // Each player's snake drawn again on top, exactly as wide as every other snake (the same path), in its own vivid
+    // colour even where another snake crosses it (snakes overlap until 300 points), so the player always sees it
+    // whole and sees it eat. The head keeps the match's red flash while a rule changes for it. Y adds a burst: the
+    // others dim and a big ring closes in on the head. The name shows while the board holds.
     void drawPlayers(Canvas& c, const Snapshot& s, const View& v, bool hold) const {
-        constexpr int RIM = 2;  // the white outline's width, canvas pixels
+        constexpr uint32_t ALERT = 0xFF3232;
+        const int gap = v.cs >= 3 ? std::max(1, v.cs / 5) : 0;
+        const int body = v.cs - gap;
         for (auto& h : s.humans) {
             if (h.body.empty()) continue;
             int sx, sy;
             for (int cell : h.body)
-                if (v.place(cell, sx, sy)) c.fill(sx - RIM - 1, sy - RIM - 1, v.cs + 2 * RIM + 2, v.cs + 2 * RIM + 2, 0x000000);
-            for (int cell : h.body)
-                if (v.place(cell, sx, sy)) c.fill(sx - RIM, sy - RIM, v.cs + 2 * RIM, v.cs + 2 * RIM, WHITE);
-            // its own colours, even where another snake crosses it (snakes overlap until 300 points); the head keeps
-            // the match's red flash while a rule changes for it
-            constexpr uint32_t ALERT = 0xFF3232;
-            for (int cell : h.body)
-                if (v.place(cell, sx, sy))
-                    c.fill(sx, sy, v.cs, v.cs, cell != h.head ? h.color : s.cells[size_t(cell)] == ALERT ? ALERT : h.headColor);
+                if (cell != h.head && v.place(cell, sx, sy)) c.fill(sx, sy, body, body, h.color);
+            // each segment joined to the next one toward the head, as drawBoard joins every snake
+            for (size_t k = 1; k < h.body.size(); k++) {
+                const int lo = std::min(h.body[k], h.body[k - 1]), hi = std::max(h.body[k], h.body[k - 1]);
+                if (!v.place(lo, sx, sy)) continue;
+                if (hi == lo + 1 && hi / s.width == lo / s.width) c.fill(sx + body, sy, gap, body, h.color);
+                else if (hi == lo + s.width) c.fill(sx, sy + body, body, gap, h.color);
+            }
+            if (v.place(h.head, sx, sy)) c.fill(sx, sy, v.cs, v.cs, s.cells[size_t(h.head)] == ALERT ? ALERT : h.headColor);
             if (!v.place(h.head, sx, sy)) continue;
             const int x = sx + v.cs / 2, y = sy + v.cs / 2;
-            const double phase = double(frameNo % FPS) / FPS;
-            const int r = 26 + int(14 * (0.5 - 0.5 * std::cos(6.283185307179586 * phase)));
-            c.ring(x, y, r + 2, 7, 0x000000);
-            c.ring(x, y, r, 3, WHITE);
             if (burst > 0) {
-                // from beyond the screen's height down to the breathing ring
-                const int big = r + (H - r) * burst / BURST_FRAMES;
+                // from beyond the screen's height down to the head
+                const int big = 3 * v.cs + (H - 3 * v.cs) * burst / BURST_FRAMES;
                 c.ring(x, y, big + 3, 11, 0x000000);
                 c.ring(x, y, big, 5, WHITE);
             }
-            if (hold) c.text(x, std::max(0, y - r - 40), h.name, WHITE, Size::LARGE, Align::CENTER);
+            if (hold) c.text(x, std::max(0, y - 40), h.name, WHITE, Size::LARGE, Align::CENTER);
         }
     }
 
@@ -595,10 +593,10 @@ struct Game {
             py += scoreH;
         }
         // bottom right: how the device keeps up
-        std::string hud = fmt(tr("turno %1 · episodio %2 · %3 serpientes · %4 turnos/s · turno %5 ms · %6",
-                                 "turn %1 · episode %2 · %3 snakes · %4 turns/s · turn %5 ms · %6",
-                                 "turno %1 · episódio %2 · %3 cobras · %4 turnos/s · turno %5 ms · %6"),
-                              {num(s.turn), std::to_string(s.episode), std::to_string(s.snakes), fixed(s.turnsPerSecond, 1),
+        std::string hud = fmt(tr("turno %1 · episodio %2 · %3 · %4 turnos/s · turno %5 ms · %6",
+                                 "turn %1 · episode %2 · %3 · %4 turns/s · turn %5 ms · %6",
+                                 "turno %1 · episódio %2 · %3 · %4 turnos/s · turno %5 ms · %6"),
+                              {num(s.turn), std::to_string(s.episode), counted(s.snakes, game::SNAKES), fixed(s.turnsPerSecond, 1),
                                fixed(s.tickMs, 1), s.budget});
         const int hudH = Canvas::lineHeight(Size::TEXT) + 4;
         int hw = Canvas::textWidth(hud, Size::TEXT);
@@ -661,8 +659,7 @@ struct Game {
         int ry = y + 76;
         auto line = [&](const sbr::Standings::Row& r, uint32_t color) {
             c.text(x + 60, ry, std::to_string(r.place) + ". " + clip(r.name, 40), color, Size::LARGE);
-            c.text(x + w - 60, ry, fmt(tr("%1 puntos", "%1 points", "%1 pontos"), {std::to_string(r.episode)}), WHITE, Size::LARGE,
-                   Align::RIGHT);
+            c.text(x + w - 60, ry, counted(r.episode, POINTS), WHITE, Size::LARGE, Align::RIGHT);
             ry += 34;
         };
         for (int i = 0; i < 6 && i < int(s.standings.size()); i++)
@@ -736,13 +733,12 @@ struct Game {
         report.clear();
         auto add = [&](const std::string& s, uint32_t color = WHITE) { report.emplace_back(s, color); };
         int secs = int(r.num("play_seconds"));
-        add(fmt(tr("%1 turnos · %2 episodios · %3 min %4 s jugados", "%1 turns · %2 episodes · %3 min %4 s played",
-                   "%1 turnos · %2 episódios · %3 min %4 s jogados"),
-                {num((long long)r.num("turns")), std::to_string(int(r.num("episodes"))), std::to_string(secs / 60),
+        add(fmt(tr("%1 · %2 · %3 min %4 s jugados", "%1 · %2 · %3 min %4 s played", "%1 · %2 · %3 min %4 s jogados"),
+                {counted((long long)r.num("turns"), TURNS), counted((long long)r.num("episodes"), EPISODES), std::to_string(secs / 60),
                  std::to_string(secs % 60)}));
-        add(fmt(tr("%1 serpientes en un tablero de %2 · %3 turnos/s · semilla %4", "%1 snakes on a %2 board · %3 turns/s · seed %4",
-                   "%1 cobras num tabuleiro de %2 · %3 turnos/s · semente %4"),
-                {std::to_string(int(r.num("snakes"))), r.str("board"), std::to_string(int(r.num("turns_per_second"))),
+        add(fmt(tr("%1 en un tablero de %2 · %3/s · semilla %4", "%1 on a %2 board · %3/s · seed %4",
+                   "%1 num tabuleiro de %2 · %3/s · semente %4"),
+                {counted((long long)r.num("snakes"), game::SNAKES), r.str("board"), counted((long long)r.num("turns_per_second"), TURNS),
                  std::to_string((long long)r.num("seed"))}));
         const Json& b = r["budget"];
         add(tr("Tiempo de pensar: ", "Thinking budget: ", "Tempo de pensar: ") + b.str("text"), BUDGET_COLOR);

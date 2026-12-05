@@ -61,6 +61,12 @@ std::string num(long long v) {
     return (v < 0 ? "-" : "") + out;
 }
 
+std::string counted(long long n, const Noun& noun) {
+    bool one = n == 1;
+    const char* word = tr(one ? noun.es1 : noun.es, one ? noun.en1 : noun.en, one ? noun.pt1 : noun.pt);
+    return num(n) + " " + word;
+}
+
 std::string fixed(double v, int decimals) {
     char b[48];
     std::snprintf(b, sizeof b, "%.*f", decimals, v);
