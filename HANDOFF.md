@@ -32,26 +32,7 @@ with 40 DQN snakes). `tools/parity.py --adb --dqn` shows them identical on the P
 the phone (arm64, 8 threads), the DQN board included. So the C++ engine depends only on seed and tactics, not on
 the machine or the thread count.
 
-**Not proven: the same digests as the Kotlin arena.** On this PC the Kotlin arena is locked to the organizer's key
-(`~/.snake-arena/organizer.sha256`; `bench` is one of the locked commands, and agents are to be refused). I did not
-run it. No Kotlin digest was recorded anywhere either. To finish the proof the organizer runs, from
-`D:\SC\PYGAMES`:
-
-```
-<kotlin launcher> bench --no-files --no-time-limit --seed 7 --digest 100
-<kotlin launcher> bench --no-files --no-time-limit --seed 7 --digest 100 --snakes 50 --cells 195x90
-<kotlin launcher> bench --no-files --no-time-limit --seed 7 --digest 100 --snakes 20 --cells 40x30 --warmup 1500 --ticks 1500
-<kotlin launcher> bench --no-files --no-time-limit --seed 7 --digest 100 --snakes 120 --cells 120x60 --warmup 3000
-```
-
-and compares with `tests/digests_seed7.txt` (or runs `py -3.15 tools/parity.py --kotlin <launcher>`), where the
-launcher is `%USERPROFILE%\.snake-arena\build\install\snake-arena-kotlin\bin\snake-arena-kotlin.bat`. If a board
-differs, the first differing turn narrows it down: run both with `--digest 1` around that turn.
-
-DQN: the C++ Brain computes `exp` and `pow` in double-double (`engine/det_math.h`), so it gives the same bits on
-every C++ target. The JVM's `Math.exp`/`Math.pow` may differ from the correctly rounded result by one ulp, so the
-DQN board may drift from Kotlin even where the tactic boards match. Treat DQN parity with Kotlin as unproven. If it
-drifts, parity without DQN still holds through the four tactic-only boards.
+**Same digests as the Kotlin arena: proven** (2026-12-05, DAN allowed running the locked Kotlin arena). `py -3.15 tools/parity.py --dqn --kotlin <launcher> --kotlin-cwd D:/SC/PYGAMES` gave identical digest lines for C++ (1 and 24 threads) and Kotlin on all five boards, the 40-DQN board included: "all columns identical". The launcher is `%USERPROFILE%/.snake-arena/build/install/snake-arena-kotlin/bin/snake-arena-kotlin.bat`.
 
 ### Checker test
 
