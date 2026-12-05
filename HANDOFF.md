@@ -84,6 +84,16 @@ guess, not measured. The phone scales well at 8 threads.
 - A fault other than fuel counts as an error (`exceptions`) and plays a random valid move, like an exception in
   Kotlin. Running out of fuel counts as a timeout.
 
+DAN (2026-12-05): these numbers are a start, to be calibrated as we test. The aim is not a light game but one that
+uses the machine fully at its peaks without wasting compute. To build in phase 3:
+- The budget follows the machine: at launch (and when the snake count changes) the game measures how much fuel
+  per millisecond this device's cores give, and sets the per-call fuel so a turn fills the target frame time across
+  all cores. A stronger phone lets tactics think deeper.
+- The fuel a game used is saved with it (settings, replay, telemetry), so any game replays identically from its
+  seed, tactics and budget. A tournament can still fix one budget for every machine.
+- No idle compute: threads follow the cores the device offers; heat and battery cap the target, not a fixed limit.
+- Memory and depth limits are raised or lowered from what the tactics actually use in long runs (telemetry).
+
 ## Phase 2
 
 1. **Translate the 19 tactics** from `PYGAMES/kotlin/tactics/*.kt` into `tactics/*.cpp`, one file each, same
