@@ -22,6 +22,8 @@ public:
     void fill(int x, int y, int w, int h, uint32_t color);
     void blend(int x, int y, int w, int h, uint32_t color, int alpha);
     void frame(int x, int y, int w, int h, int thickness, uint32_t color);
+    // A circle's band: outer radius r, `thickness` pixels inward, centred on (cx, cy).
+    void ring(int cx, int cy, int r, int thickness, uint32_t color);
     void line(int x0, int y0, int x1, int y1, int thickness, uint32_t color);
 
     // Draws one line of text with its top at y; returns its width. A shadow keeps it readable on any colour.

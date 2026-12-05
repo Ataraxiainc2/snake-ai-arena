@@ -1,124 +1,116 @@
 #include "looks.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "palette.h"
 
 namespace game {
 
 namespace {
 
-constexpr int COLORS = 24;
+constexpr int VIVID = 24;             // the players' four and 20 more
+constexpr int MUTED_HUES = 15;        // learners' hues, every 24 degrees
+constexpr double PLAYER_HUE_GAP = 35; // degrees kept clear around each player's hue
+// The learners' two tones: low saturation and a set CIELAB lightness, darker than every contestant (50 or more).
+constexpr double MUTED[2][2] = {{0.40, 40}, {0.30, 46}};  // saturation, lightness
 
-// The patterns in the order they are handed out, the plainest to tell apart first: two colours alternating (each
-// pair once, 276), the same two in a 2:1 rhythm (552), each pair again the other way round (276: a b a b and b a b a
-// differ only at the head), then three different colours (12,144). Each round shifts the second colour one more step
-// around the palette, so the first snakes of a round use every colour once as their main one.
-Look pattern(int k) {
-    const int n = COLORS;
-    const auto& p = lookColors();
-    Look l;
-    const int half = n / 2;
-    const int pairs = n * (half - 1) + half;  // unordered pairs: steps 1..n/2-1 from every colour, then n/2 once
-    auto pair = [&](int i, int& a, int& b) {
-        int d = 1 + i / n;
-        a = d < half ? i % n : i - n * (half - 1);
-        b = (a + d) % n;
+uint32_t hsv(double h, double s, double v) {
+    double c = v * s, x = c * (1 - std::fabs(std::fmod(h / 60, 2) - 1)), m = v - c;
+    double r = 0, g = 0, b = 0;
+    switch (int(h / 60) % 6) {
+        case 0: r = c; g = x; break;
+        case 1: r = x; g = c; break;
+        case 2: g = c; b = x; break;
+        case 3: g = x; b = c; break;
+        case 4: r = x; b = c; break;
+        default: r = c; b = x; break;
+    }
+    auto byte = [&](double f) { return uint32_t(std::clamp(int((f + m) * 255 + 0.5), 0, 255)); };
+    return byte(r) << 16 | byte(g) << 8 | byte(b);
+}
+
+// Part of the way to white.
+uint32_t toward(uint32_t c, int percent) {
+    auto ch = [&](int shift) {
+        uint32_t v = (c >> shift) & 0xFF;
+        return (v + (255 - v) * uint32_t(percent) / 100) << shift;
     };
-    int a, b;
-    if (k < pairs) {  // a b a b ...
-        pair(k, a, b);
-        l.c[0] = p[size_t(a)];
-        l.c[1] = p[size_t(b)];
-        l.period = 2;
-        return l;
-    }
-    k -= pairs;
-    const int ordered = n * (n - 1);
-    if (k < ordered) {  // a a b a a b ...
-        int d = 1 + k / n;
-        a = k % n;
-        l.c[0] = l.c[1] = p[size_t(a)];
-        l.c[2] = p[size_t((a + d) % n)];
-        l.period = 3;
-        return l;
-    }
-    k -= ordered;
-    if (k < pairs) {  // b a b a ...
-        pair(k, a, b);
-        l.c[0] = p[size_t(b)];
-        l.c[1] = p[size_t(a)];
-        l.period = 2;
-        return l;
-    }
-    k -= pairs;
-    // a b c a b c ...: every ordered triple of three different colours, then round again
-    k %= n * (n - 1) * (n - 2);
-    a = k % n;
-    int rest = k / n;
-    b = (a + 1 + rest % (n - 1)) % n;
-    int skip = rest / (n - 1);  // 0..n-3: which of the colours other than a and b comes third
-    int c = 0;
-    for (int x = 0, seen = 0; x < n; x++) {
-        int cand = (b + 1 + x) % n;
-        if (cand == a || cand == b) continue;
-        if (seen++ == skip) {
-            c = cand;
-            break;
-        }
-    }
-    l.c[0] = p[size_t(a)];
-    l.c[1] = p[size_t(b)];
-    l.c[2] = p[size_t(c)];
-    l.period = 3;
-    return l;
+    return ch(16) | ch(8) | ch(0);
+}
+
+double hueGap(double a, double b) {
+    double d = std::fabs(a - b);
+    return std::min(d, 360 - d);
 }
 
 }  // namespace
 
-const std::vector<uint32_t>& lookColors() {
-    static const std::vector<uint32_t> colors = [] {
-        std::vector<uint32_t> taken(std::begin(sbr::Palette::HUMANS), std::end(sbr::Palette::HUMANS));
-        std::vector<uint32_t> out;
-        for (uint32_t c : taken) out.push_back(c & 0xFFFFFF);
-        for (uint32_t c : sbr::Palette::colors(COLORS - int(taken.size()), taken)) out.push_back(c & 0xFFFFFF);
-        return out;
-    }();
-    return colors;
+double hueOf(uint32_t rgb) {
+    double r = ((rgb >> 16) & 0xFF) / 255.0, g = ((rgb >> 8) & 0xFF) / 255.0, b = (rgb & 0xFF) / 255.0;
+    double mx = std::max({r, g, b}), mn = std::min({r, g, b}), d = mx - mn;
+    if (d <= 0) return 0;
+    double h = mx == r ? std::fmod((g - b) / d, 6.0) : mx == g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h *= 60;
+    return h < 0 ? h + 360 : h;
+}
+
+std::vector<uint32_t> mutedColors(const std::vector<uint32_t>& players) {
+    std::vector<uint32_t> out;
+    for (int t = 0; t < 2; t++)
+        for (int i = 0; i < MUTED_HUES; i++) {
+            // the second tone sits between the first's hues
+            double h = std::fmod((i + t * 0.5) * 360.0 / MUTED_HUES, 360);
+            bool clear = true;
+            for (uint32_t p : players) clear = clear && hueGap(h, hueOf(p)) >= PLAYER_HUE_GAP;
+            if (!clear) continue;
+            // the brightest value whose lightness stays at the tone's
+            uint32_t c = 0;
+            for (double v = 1.0; v > 0.05; v -= 0.01) {
+                c = hsv(h, MUTED[t][0], v);
+                double l[3];
+                sbr::Palette::lab(c, l);
+                if (l[0] <= MUTED[t][1]) break;
+            }
+            out.push_back(c);
+        }
+    return out;
 }
 
 std::vector<Look> looksFor(const std::vector<std::unique_ptr<sbr::Snake>>& snakes) {
-    const auto& p = lookColors();
+    std::vector<uint32_t> humans, vivid;
+    for (uint32_t c : sbr::Palette::HUMANS) humans.push_back(c & 0xFFFFFF);
+    for (uint32_t c : sbr::Palette::colors(VIVID - int(humans.size()), {std::begin(sbr::Palette::HUMANS), std::end(sbr::Palette::HUMANS)}))
+        vivid.push_back(c & 0xFFFFFF);
     std::vector<Look> looks(snakes.size());
-    std::vector<bool> used(p.size(), false);
+    std::vector<uint32_t> players;
     std::vector<bool> done(snakes.size(), false);
-    // the players: their own colour, by player number
-    for (size_t i = 0; i < snakes.size(); i++)
-        if (snakes[i]->kind == sbr::Kind::HUMAN && i < 4) {
-            looks[i].c[0] = p[i];
-            used[i] = true;
-            done[i] = true;
-        }
-    // then the AI models, then anyone else, one colour each while colours last
-    size_t next = 0;
-    auto solid = [&](size_t i) {
-        while (next < p.size() && used[next]) next++;
-        if (next >= p.size()) return false;
-        looks[i].c[0] = p[next];
-        used[next] = true;
+    auto give = [&](size_t i, uint32_t c, bool bright) {
+        looks[i] = Look{c, toward(c, bright ? 55 : 25), bright};
         done[i] = true;
-        return true;
     };
-    for (size_t i = 0; i < snakes.size(); i++)
-        if (!done[i] && snakes[i]->kind == sbr::Kind::TACTIC && !solid(i)) break;
+    // the players: their own colour, by player number
+    for (size_t i = 0; i < snakes.size() && i < humans.size(); i++)
+        if (snakes[i]->kind == sbr::Kind::HUMAN) {
+            give(i, humans[i], true);
+            players.push_back(humans[i]);
+        }
+    // the AI models, one vivid colour each (round again past 20: two models then share one)
+    size_t next = 0;
     bool tactics = false;
-    for (auto& s : snakes) tactics = tactics || s->kind == sbr::Kind::TACTIC;
-    // with no AI models the learning snakes take the colours left; otherwise they wear patterns, so a model's colour
-    // is its own
-    if (!tactics)
-        for (size_t i = 0; i < snakes.size(); i++)
-            if (!done[i] && !solid(i)) break;
-    int k = 0;
     for (size_t i = 0; i < snakes.size(); i++)
-        if (!done[i]) looks[i] = pattern(k++);
+        if (!done[i] && snakes[i]->kind == sbr::Kind::TACTIC) {
+            give(i, vivid[next++ % vivid.size()], true);
+            tactics = true;
+        }
+    // with no AI models the learners are the contestants: vivid while the colours last
+    if (!tactics)
+        for (size_t i = 0; i < snakes.size() && next < vivid.size(); i++)
+            if (!done[i]) give(i, vivid[next++], true);
+    const auto muted = mutedColors(players);
+    size_t k = 0;
+    for (size_t i = 0; i < snakes.size(); i++)
+        if (!done[i]) give(i, muted[k++ % muted.size()], false);
     return looks;
 }
 

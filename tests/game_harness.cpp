@@ -148,9 +148,16 @@ int main(int argc, char** argv) {
     int end = play + seconds * fps;
     std::vector<Press> presses = {{play, GD_START}, {end, GD_START}, {end + 20, GD_DOWN}, {end + 40, GD_B},
                                   {end + 70, GD_START}, {end + 90, GD_RIGHT}, {end + 110, GD_A}};
-    if (humans > 0 && seconds >= 20) presses.push_back({end - 3 * fps, GD_Y});  // the last 3 s under the spotlight
     std::vector<std::pair<int, std::string>> shots = {
         {5, "setup"}, {play + 2, "preparing"}, {end - 1, "playing"}, {end + 30, "menu"}, {end + 140, "final"}};
+    if (humans > 0 && seconds >= 20) {
+        // 3 s before the end Y (the "where am I" burst, pictured a third of the way in), then X (the follow camera
+        // for the last 2 s: "playing" shows it)
+        presses.push_back({end - 3 * fps, GD_Y});
+        presses.push_back({end - 2 * fps, GD_X});
+        shots.push_back({end - 3 * fps - 1, "board"});
+        shots.push_back({end - 3 * fps + 12, "burst"});
+    }
     for (int k = 1; k < seconds / 5; k++) shots.push_back({play + k * 5 * fps, "play_" + std::to_string(k * 5) + "s"});
     gd_input in{};
     auto next = std::chrono::steady_clock::now();

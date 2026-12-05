@@ -19,6 +19,7 @@ struct Budget {
     int64_t perCall = 0;      // fuel per decide() call now
     int64_t rule = 0;         // the rules' fuel for this many snakes
     double fuelPerMs = 0;     // measured: fuel this device burns per ms, all its threads together; 0 = not measured
+    int64_t callNanos = 0;    // the time perCall stands for on one of the device's threads (the tactics' nanosLeft())
     double turnMs = 0;        // a turn's time at the match's speed
     double heat = 1, battery = 1;  // factors applied (1 = none)
     int thermal = -1;         // Android's thermal status (0 none ... 6 shutdown); -1 unknown

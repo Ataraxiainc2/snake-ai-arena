@@ -1,12 +1,29 @@
-// The looks of a crowded board: every snake's look is its own (1 player, 19 AI models and the rest learners), up to
-// 2,000 snakes; the 24 colours stay apart (no two closer than a set distance in CIELAB) and never white food or alert red.
+// The looks of a crowded board (1 player, 19 AI models, the rest learners; 50 to 2,000 snakes): one colour per snake;
+// the contestants' colours all different, apart in CIELAB and never white food or alert red; the learners' muted,
+// darker than every contestant, and never in the player's hue family.
 #include <cmath>
 #include <cstdio>
 #include <set>
-#include <tuple>
 
 #include "looks.h"
 #include "palette.h"
+
+namespace {
+
+double deltaE(uint32_t x, uint32_t y) {
+    double a[3], b[3];
+    sbr::Palette::lab(x, a);
+    sbr::Palette::lab(y, b);
+    return std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+}
+
+double lightness(uint32_t c) {
+    double l[3];
+    sbr::Palette::lab(c, l);
+    return l[0];
+}
+
+}  // namespace
 
 int main() {
     using namespace game;
@@ -18,29 +35,29 @@ int main() {
             snakes.push_back(std::make_unique<sbr::Snake>(i, "s" + std::to_string(i), kind, nullptr));
         }
         auto looks = looksFor(snakes);
-        std::set<std::tuple<int, uint32_t, uint32_t, uint32_t>> seen;
-        int solid = 0;
-        for (auto& l : looks) {
-            seen.insert({l.period, l.c[0], l.period > 1 ? l.c[1] : 0, l.period > 2 ? l.c[2] : 0});
-            if (l.period == 1) solid++;
+        std::set<uint32_t> vivid;
+        double closest = 1e9, darkestVivid = 1e9, lightestMuted = 0, playerGap = 360;
+        bool reserved = true;
+        for (size_t i = 0; i < looks.size(); i++) {
+            const Look& l = looks[i];
+            if (i <= 19) {
+                for (uint32_t c : vivid) closest = std::min(closest, deltaE(c, l.body));
+                vivid.insert(l.body);
+                darkestVivid = std::min(darkestVivid, lightness(l.body));
+                reserved = reserved && l.vivid && l.body != 0xFFFFFF && l.body != 0xFF3232;
+            } else {
+                lightestMuted = std::max(lightestMuted, lightness(l.body));
+                double d = std::fabs(hueOf(l.body) - hueOf(looks[0].body));
+                playerGap = std::min(playerGap, std::min(d, 360 - d));
+                reserved = reserved && !l.vivid;
+            }
         }
-        bool ok = int(seen.size()) == n && solid == 20;
-        std::printf("%5d snakes: %zu different looks, %d of one colour %s\n", n, seen.size(), solid, ok ? "ok" : "FAILED");
+        bool ok = vivid.size() == 20 && closest >= 15 && lightestMuted < darkestVivid && playerGap >= 30 && reserved;
+        std::printf("%5d snakes: %zu contestant colours (closest %.1f dE), learners' lightness <= %.1f < %.1f, "
+                    "learners %.0f deg from the player's hue %s\n",
+                    n, vivid.size(), closest, lightestMuted, darkestVivid, playerGap, ok ? "ok" : "FAILED");
         failures += !ok;
     }
-    const auto& p = lookColors();
-    double closest = 1e9;
-    for (size_t i = 0; i < p.size(); i++)
-        for (size_t j = i + 1; j < p.size(); j++) {
-            double a[3], b[3];
-            sbr::Palette::lab(p[i], a);
-            sbr::Palette::lab(p[j], b);
-            closest = std::min(closest, std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])));
-        }
-    bool reserved = true;
-    for (uint32_t c : p) reserved = reserved && c != 0xFFFFFF && c != 0xFF3232;
-    std::printf("%zu colours, the closest two %.1f apart in CIELAB, white and alert red %s\n", p.size(), closest,
-                reserved ? "kept out" : "USED");
-    failures += !reserved || closest < 15;
+    std::printf("%zu learner tones with one player\n", mutedColors({sbr::Palette::HUMANS[0] & 0xFFFFFF}).size());
     return failures ? 1 : 0;
 }

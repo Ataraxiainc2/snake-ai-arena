@@ -1,6 +1,7 @@
 #include "canvas.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <vector>
 
@@ -108,6 +109,23 @@ void Canvas::frame(int x, int y, int w, int h, int t, uint32_t color) {
     fill(x, y + h - t, w, t, color);
     fill(x, y, t, h, color);
     fill(x + w - t, y, t, h, color);
+}
+
+void Canvas::ring(int cx, int cy, int r, int t, uint32_t color) {
+    if (r <= 0 || t <= 0) return;
+    const int inner = std::max(0, r - t);
+    for (int dy = -r; dy <= r; dy++) {
+        // on this row the band runs over |dx| from a to b
+        const int yy = dy * dy;
+        const int b = int(std::sqrt(double(r * r - yy)));
+        const int a = yy < inner * inner ? int(std::ceil(std::sqrt(double(inner * inner - yy)))) : 0;
+        if (a == 0) {
+            fill(cx - b, cy + dy, 2 * b + 1, 1, color);
+        } else if (a <= b) {
+            fill(cx - b, cy + dy, b - a + 1, 1, color);
+            fill(cx + a, cy + dy, b - a + 1, 1, color);
+        }
+    }
 }
 
 void Canvas::line(int x0, int y0, int x1, int y1, int t, uint32_t color) {

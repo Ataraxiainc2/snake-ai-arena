@@ -170,7 +170,7 @@ bool write(const std::string& file, const Arena& a, const Brain* brain, const Fi
         "C++ arena (Snake_Battle_Royale), same game as SNAKES.py in cells. Layout as telemetry.json: ranking rows = "
         "[rank, name, ranking_score, max_score, code_chars, code_factor, type]; llm.<name>: max (all games) / "
         "max_game (this game) / now score, foods, deaths by cause, death_score_phase, killed_by, ms = decide() wall "
-        "time per call (avg, p99, max, over_budget = calls above arena.budget_ms), fuel = units per call (avg, max); "
+        "time per call (avg, p99, max, over_budget = calls above arena.budget_ms, the time the fuel per call stands for on this device), fuel = units per call (avg, max); "
         "timeouts = calls cut off at arena.fuel_cutoff, twice the fuel per call (played at random), median_turns_to 10/100/200/300, "
         "last_lives rows = [score, cause, killer, turns lived].";
     std::string o = "{\n";

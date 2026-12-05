@@ -33,13 +33,6 @@ int64_t steadyNs() {
         .count();
 }
 
-uint32_t brighter(uint32_t c) {
-    uint32_t r = std::min(255u, ((c >> 16) & 0xFF) * 13 / 10);
-    uint32_t g = std::min(255u, ((c >> 8) & 0xFF) * 13 / 10);
-    uint32_t b = std::min(255u, (c & 0xFF) * 13 / 10);
-    return r << 16 | g << 8 | b;
-}
-
 }  // namespace
 
 Match::Match(const gd_host* host, const Settings& settings, const TacticsSource& tactics, const TacticsSource& fallback,
@@ -130,6 +123,7 @@ bool Match::prepare() {
     cfg.seed = seed_;
     cfg.humans = humans_;
     cfg.fuel = budget_.perCall;
+    cfg.budgetNanos = budget_.callNanos;
     cfg.threads = plan_.threads;
     brain_ = std::make_unique<sbr::Brain>(seed_);
     arena_ = std::make_unique<sbr::Arena>(cfg, tactics, brain_.get());
@@ -141,7 +135,7 @@ bool Match::prepare() {
     arena_->beforeNewEpisode = [this] { beforeNewEpisode(); };
     looks_ = looksFor(arena_->snakes);
     colors_.clear();
-    for (auto& l : looks_) colors_.push_back(l.c[0]);
+    for (auto& l : looks_) colors_.push_back(l.body);
     players_ = std::make_unique<Players>(saveDir_ + "/players.json");
     std::vector<std::string> names;
     for (int i = 0; i < humans_; i++) names.push_back(settings_.nameOf(i));
@@ -227,7 +221,7 @@ void Match::step() {
         lastEpisode_ = a.episode;
         if (a.episode > 0) {
             refresh(budget_, host_);
-            a.setFuel(budget_.perCall);
+            a.setFuel(budget_.perCall, budget_.callNanos);
             refreshedAt_ = playMs_;
         }
         {
@@ -257,7 +251,7 @@ void Match::step() {
         refreshedAt_ = now;
         int64_t before = budget_.perCall;
         refresh(budget_, host_);
-        a.setFuel(budget_.perCall);
+        a.setFuel(budget_.perCall, budget_.callNanos);
         if (budget_.perCall < before * 9 / 10 || budget_.perCall > before * 11 / 10)
             watch_->announce(budget_.describe(), 0xB0BEC5, now, Watch::MESSAGE_MS, false);
     }
@@ -279,17 +273,28 @@ void Match::publish(bool standings) {
     for (int i = 0; i < a.foodCount(); i++) s->cells[size_t(a.foods[size_t(i)])] = FOOD;
     // a head flashes red while a rule changes for its snake, as in SNAKES.py
     bool blink = (playMs_ / BLINK_MS) % 2 == 0;
+    s->links.assign(size_t(a.cells), 0);
+    const int w = a.width;
+    // joins two neighbouring segments (not across the board's edge, where the board wraps)
+    auto join = [&](int p, int q) {
+        int lo = std::min(p, q), hi = std::max(p, q);
+        if (hi == lo + 1 && lo / w == hi / w) s->links[size_t(lo)] |= Snapshot::LINK_RIGHT;
+        else if (hi == lo + w) s->links[size_t(lo)] |= Snapshot::LINK_DOWN;
+    };
     for (auto& sp : a.snakes) {
         const sbr::Snake& sn = *sp;
         const Look& look = looks_[size_t(sn.id)];
-        uint32_t c = look.c[0];
-        // a cell keeps its colour as the snake moves on: numbered by the turn it became the head
         for (int k = sn.body.size() - 1; k >= 1; k--) {
             int cell = sn.body[k];
-            if (cell >= 0) s->cells[size_t(cell)] = look.at(a.frame - k);
+            if (cell < 0) continue;
+            s->cells[size_t(cell)] = look.body;
+            if (sn.body[k - 1] >= 0) join(cell, sn.body[k - 1]);
         }
         int head = sn.body.head();
-        if (head >= 0) s->cells[size_t(head)] = blink && (sn.warning || a.frame < sn.flashUntil) ? ALERT : brighter(c);
+        if (head >= 0) {
+            s->cells[size_t(head)] = blink && (sn.warning || a.frame < sn.flashUntil) ? ALERT : look.head;
+            s->links[size_t(head)] |= Snapshot::HEAD_CELL;
+        }
         if (sn.kind == sbr::Kind::TACTIC) s->tactics++;
         if (sn.kind == sbr::Kind::DQN) s->dqn++;
     }
@@ -301,6 +306,7 @@ void Match::publish(bool standings) {
         h.score = sn.score;
         h.episodeBest = sn.episodeBest;
         h.color = colors_[size_t(i)];
+        h.headColor = looks_[size_t(i)].head;
         h.name = settings_.nameOf(i);
         if (sn.alive)
             for (int k = 0; k < sn.body.size(); k++)

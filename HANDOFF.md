@@ -1,4 +1,4 @@
-# Hand-off: phase 3 done (the ROM on ISSAGAMDROID), DAN's 400-snake fixes in, waiting for his retest
+# Hand-off: phase 3 done (the ROM on ISSAGAMDROID), DAN's second 400-snake round in, waiting for his retest
 
 ## State (phase 3, 2026-12-05)
 
@@ -25,6 +25,9 @@ tactic snakes, clamped to [rule/4, rule x 32]; heat: thermal status 2/3/>=4 -> 0
 battery (not charging) < 30% -> 0.75, < 15% -> 0.5. Refreshed every new episode and every 30 s of play
 (`Arena::setFuel`). settings.json `locked_budget` (and `locked_fuel`) plays the rules' fuel or a fixed one: a
 tournament. Each game in games.json keeps its budget and per-episode changes; telemetry keeps `fuel_per_call`.
+fuel/ms is every thread together, so a call's time is per call / (fuel/ms / min(threads, tactics)): `callNanos`, the
+tactics' `nanosLeft()` clock and telemetry's `budget_ms` (over_budget counts calls above it). A tournament keeps the
+rules' clock (100 ms / snakes).
 
 PC harness, 200 snakes, 15 s: 15.1 turns/s, 3.0 ms a turn, 3,262,027 fuel per call (this PC 1.55 M/ms on 8 threads,
 rules 125,000).
@@ -49,13 +52,8 @@ repository and its release exist (item 4 below); the game saves its files at unl
 
 DAN played 388 placed snakes (19 tactics, 368 DQN, him). Four fixes:
 
-- **Colours.** `game/looks.*`: 24 colours (the 4 players' + 20 picked in Lab, lightness >= 50, far from the white
-  food and the alert red; closest pair 21 dE). Players and tactics get plain colours; the DQN snakes take patterns:
-  two colours alternating (276), a-a-b (552), b-a (276), then three (12,144). A segment keeps its colour as the snake
-  moves (`look.at(frame - k)`). Never falls back to one colour; `tests/looks_test.cpp` checks 50/400/600/2000.
-- **Your snake.** A white outline on the body, a pulsing ring around the head, and Y (pad) for a
-  spotlight that dims every other snake to 40% (the food stays white). No 2x camera: at 8 px cells the whole board
-  fits and the ring finds the head; a camera would hide the rest of the match.
+- **Colours** (replaced in the second round, below): patterns for the DQN snakes.
+- **Your snake** (replaced in the second round): a thin white outline, a ring in the player's colour, Y spotlight.
 - **Voice.** ABI 2 (`gamdroid.h`): `speak()` and `speaking()`; the core asks EmuGaMind, which reads the line with the
   phone's voice in the app's language. `Watch` keeps a queue (player > game > info > rivals, each fresh for 8/15/90/6
   s, at most 6), one line per second at most; model names are read as words. A rule milestone (100/200/300 points) is
@@ -71,6 +69,27 @@ core):
 |---|---|---|---|---|---|
 | Before | 17.1 / 44.9 | 69.5 s / 195 s = 0.36 cores | 1,254,081 | 595,689 | 35.0-36.3 / 32.9-33.2, 0 |
 | After | 6.9 / 34.9 | 61.5 s / 195 s = 0.32 cores | 1,484,633 | 705,201 | 33.4-36.1 / 32.4-33.0, 0 |
+
+### After DAN's second test (2026-12-05)
+
+"Para 400 snakes es difícil aún ver", and the patterned snakes made it worse (late in a game the checkered DQN bodies
+became noise). Changes:
+
+- **Two tiers of solid colours** (`game/looks.*`, `tests/looks_test.cpp`). The players and the AI models: vivid, one
+  each, 20 apart in CIELAB (closest pair 21 dE, lightness >= 50). The DQN snakes: 24 muted tones (saturation 0.3-0.4,
+  CIELAB lightness 40 or 46, below every contestant), none within 35 degrees of a player's hue; they may share a tone
+  (the ranking names them). Heads are the body colour lightened (55% toward white for contestants, 25% for learners).
+- **Bodies as paths.** `Snapshot::links` marks which neighbour is the same snake's next segment; a body cell is drawn
+  one pixel smaller (cs/5) and joined to its next segment, so touching snakes read as two; heads and food fill the cell.
+- **Your snake.** Always: a 2 px white outline (black-edged) round the whole body in its own colours (even where
+  another snake crosses it) and a white/black ring breathing round the head (r 26-40 px). Y: a 1.2 s burst (the rest
+  dimmed to 30%, a big ring closing on the head). X: a follow camera, cells twice the size, centred on the head and
+  wrapping round the board as the board does; X again shows the whole board.
+- **HUD.** The hint at 24 px white, the score at 34 px, the turn line at 18 px light grey, all on darker panels.
+- **Budget clock** (above): `budget_ms` was the rules' 0.258 ms while a call's fuel meant ~17 ms of one thread; now
+  both are the device's per-call time. The 5-10x gap CORES saw was the 8 threads: 646k fuel/ms is all threads, ~80k
+  per thread, which matches the measured 0.07-0.17 ms average calls (no hidden overhead outside the call). MAI Code
+  sizes its search by nanosLeft() (48 cells under 0.3 ms): it now searches wider on phones.
 
 
 ## State (phase 2, 2026-12-05)

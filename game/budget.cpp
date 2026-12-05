@@ -50,6 +50,9 @@ void apply(Budget& b) {
         double total = b.fuelPerMs * b.turnMs * SHARE * b.heat * b.battery;
         int64_t per = int64_t(total / b.tactics);
         b.perCall = std::clamp<int64_t>(per, std::max<int64_t>(1, b.rule / FLOOR_DIV), b.rule * CEIL_MUL);
+        // fuelPerMs is every thread together; one call runs on one thread
+        double perThread = b.fuelPerMs / std::max(1, std::min(b.threads, b.tactics));
+        b.callNanos = std::max<int64_t>(1, int64_t(double(b.perCall) / perThread * 1e6));
     }
     b.lowest = b.lowest ? std::min(b.lowest, b.perCall) : b.perCall;
     b.highest = std::max(b.highest, b.perCall);
@@ -104,6 +107,9 @@ Budget budgetFor(const BudgetPlan& plan, double fuelPerMs, const gd_host* host) 
     b.fuelPerMs = fuelPerMs;
     b.turnMs = 1000.0 / std::max(1, plan.turnsPerSecond);
     b.threads = plan.threads;
+    // the rules' clock unless the device's measure replaces it (apply)
+    b.callNanos = plan.locked && plan.lockedFuel > 0 ? plan.lockedFuel * 1'000'000 / sbr::Rules::FUEL_PER_MS
+                                                     : sbr::Rules::budgetNanos(plan.snakes);
     readDevice(b, host);
     apply(b);
     return b;
@@ -127,6 +133,7 @@ std::string Budget::describe() const {
                            "%1 fuel per move · this device: %2/ms on %3 threads · rules: %4",
                            "%1 de combustível por jogada · este aparelho: %2/ms com %3 threads · regras: %4"),
                         {num(perCall), num((long long)fuelPerMs), std::to_string(threads), num(rule)});
+    s += fmt(tr(" · %1 ms por jugada", " · %1 ms per move", " · %1 ms por jogada"), {game::fixed(callNanos / 1e6, 1)});
     if (heat < 1) s += fmt(tr(" · calor x%1", " · heat x%1", " · calor x%1"), {game::fixed(heat, 2)});
     if (battery < 1) s += fmt(tr(" · batería x%1", " · battery x%1", " · bateria x%1"), {game::fixed(battery, 2)});
     return s;

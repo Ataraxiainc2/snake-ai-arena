@@ -34,9 +34,13 @@ namespace game {
 struct Snapshot {
     int width = 0, height = 0;
     std::vector<uint32_t> cells;  // 0xRRGGBB, row by row
+    // Per cell: LINK_RIGHT / LINK_DOWN when the cell to its right / below is the same snake's next segment (the body
+    // is drawn as one narrow path, so two touching snakes read as two), HEAD_CELL on a head (drawn full).
+    enum : uint8_t { LINK_RIGHT = 1, LINK_DOWN = 2, HEAD_CELL = 4 };
+    std::vector<uint8_t> links;
     struct Human {
         int head = -1, dir = 0, score = 0, episodeBest = 0;
-        uint32_t color = 0;
+        uint32_t color = 0, headColor = 0;
         std::string name;
         std::vector<int> body;  // its cells, head first (outlined on the board so the player always finds it)
     };

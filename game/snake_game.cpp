@@ -110,7 +110,9 @@ struct Game {
     std::vector<std::pair<std::string, uint32_t>> report;
     int64_t lastFrame = 0;
     int64_t frameNo = 0;     // frames drawn, for what pulses
-    bool spotlight = false;  // Y: every snake but the players' dimmed
+    bool follow = false;        // X: the camera follows the first player, cells twice the size
+    int burst = 0;              // Y: frames left of "where am I" (the others dimmed, a ring closing on the head)
+    int camX = 0, camY = 0;     // the follow camera's centre (board cell), kept while the player waits to respawn
     std::string lastMatch;  // one line about the last match, for the setup
     std::string bestPlayer;
 
@@ -390,10 +392,50 @@ struct Game {
         finalScroll = 0;
     }
 
-    static void geometry(const Snapshot& s, int& cs, int& ox, int& oy) {
-        cs = std::max(1, std::min(W / s.width, H / s.height));
-        ox = (W - s.width * cs) / 2;
-        oy = (H - s.height * cs) / 2;
+    // Where the board is on screen: all of it, or (the follow camera) a window round the first player's head that
+    // wraps round the board's edges as the board does.
+    struct View {
+        int cs = 1, ox = 0, oy = 0;              // cell size; where the window's first cell is drawn
+        int x0 = 0, y0 = 0, cols = 1, rows = 1;  // the window, in board cells
+        int w = 1, h = 1;                        // the board
+        // The screen position of a board cell; false when it is outside the window.
+        bool place(int cell, int& sx, int& sy) const {
+            int x = ((cell % w) - x0 + w) % w, y = ((cell / w) - y0 + h) % h;
+            if (x >= cols || y >= rows) return false;
+            sx = ox + x * cs;
+            sy = oy + y * cs;
+            return true;
+        }
+    };
+    static constexpr int FOLLOW_ZOOM = 2;
+    static constexpr int BURST_FRAMES = FPS * 6 / 5;
+
+    static View wholeBoard(const Snapshot& s) {
+        View v;
+        v.w = v.cols = s.width;
+        v.h = v.rows = s.height;
+        v.cs = std::max(1, std::min(W / s.width, H / s.height));
+        v.ox = (W - s.width * v.cs) / 2;
+        v.oy = (H - s.height * v.cs) / 2;
+        return v;
+    }
+
+    // The match's view now (the follow camera keeps its last centre while the player waits to respawn).
+    View viewOf(const Snapshot& s) {
+        View v = wholeBoard(s);
+        if (!follow || s.humans.empty()) return v;
+        if (s.humans[0].head >= 0) {
+            camX = s.humans[0].head % s.width;
+            camY = s.humans[0].head / s.width;
+        }
+        v.cs *= FOLLOW_ZOOM;
+        v.cols = std::min(s.width, W / v.cs);
+        v.rows = std::min(s.height, H / v.cs);
+        v.x0 = ((camX - v.cols / 2) % s.width + s.width) % s.width;
+        v.y0 = ((camY - v.rows / 2) % s.height + s.height) % s.height;
+        v.ox = (W - v.cols * v.cs) / 2;
+        v.oy = (H - v.rows * v.cs) / 2;
+        return v;
     }
 
     void matchInput() {
@@ -415,15 +457,16 @@ struct Game {
         auto snap = m.snapshot();
         // a finger steers the first player: toward where it touches
         if (pads.touch && snap && !snap->humans.empty() && snap->humans[0].head >= 0 && !m.episodeEnded()) {
-            int cs, ox, oy;
-            geometry(*snap, cs, ox, oy);
-            int hx = ox + (snap->humans[0].head % snap->width) * cs + cs / 2;
-            int hy = oy + (snap->humans[0].head / snap->width) * cs + cs / 2;
-            int dx = pads.tx - hx, dy = pads.ty - hy;
-            if (std::abs(dx) > 2 * cs || std::abs(dy) > 2 * cs)
-                m.steer(0, std::abs(dx) > std::abs(dy) ? (dx < 0 ? 2 : 3) : (dy < 0 ? 0 : 1));
+            View v = viewOf(*snap);
+            int hx, hy;
+            if (v.place(snap->humans[0].head, hx, hy)) {
+                int dx = pads.tx - (hx + v.cs / 2), dy = pads.ty - (hy + v.cs / 2);
+                if (std::abs(dx) > 2 * v.cs || std::abs(dy) > 2 * v.cs)
+                    m.steer(0, std::abs(dx) > std::abs(dy) ? (dx < 0 ? 2 : 3) : (dy < 0 ? 0 : 1));
+            }
         }
-        if ((b & GD_Y) && m.humans() > 0) spotlight = !spotlight;
+        if ((b & GD_Y) && m.humans() > 0) burst = BURST_FRAMES;
+        if ((b & GD_X) && m.humans() > 0) follow = !follow;
         bool menuTap = pads.tap && pads.tx > W - 90 && pads.ty < 90;
         if (m.episodeEnded() && ((b & GD_A) || (pads.tap && !menuTap))) m.goOn();
         if ((b & GD_START) || menuTap) {
@@ -433,39 +476,69 @@ struct Game {
         }
     }
 
-    // 40% of a colour: the other snakes under the spotlight
-    static uint32_t dimmed(uint32_t c) {
-        return (((c >> 16) & 0xFF) * 2 / 5) << 16 | (((c >> 8) & 0xFF) * 2 / 5) << 8 | (c & 0xFF) * 2 / 5;
-    }
-
-    static void drawBoard(Canvas& c, const Snapshot& s, bool spotlight) {
+    // The board in the view: each body cell a little smaller than its cell, joined to the same snake's next segment,
+    // so two touching snakes read as two; heads (and food) fill their cell. `percent` < 100 dims every snake.
+    static void drawBoard(Canvas& c, const Snapshot& s, const View& v, int percent = 100) {
         c.clear(0x000000);
-        int cs, ox, oy;
-        geometry(s, cs, ox, oy);
-        for (int y = 0; y < s.height; y++) {
-            const uint32_t* cells = s.cells.data() + size_t(y) * size_t(s.width);
-            for (int x = 0; x < s.width; x++)
-                if (cells[x]) c.fill(ox + x * cs, oy + y * cs, cs, cs, spotlight && cells[x] != WHITE ? dimmed(cells[x]) : cells[x]);
+        const int gap = v.cs >= 3 ? std::max(1, v.cs / 5) : 0;
+        const int body = v.cs - gap;
+        for (int y = 0; y < v.rows; y++) {
+            const size_t row = size_t((v.y0 + y) % v.h) * size_t(v.w);
+            const int sy = v.oy + y * v.cs;
+            for (int x = 0; x < v.cols; x++) {
+                const size_t cell = row + size_t((v.x0 + x) % v.w);
+                uint32_t col = s.cells[cell];
+                if (!col) continue;
+                const uint8_t link = s.links[cell];
+                const int sx = v.ox + x * v.cs;
+                if (col == WHITE) {  // food stays bright
+                    c.fill(sx, sy, v.cs, v.cs, col);
+                    continue;
+                }
+                if (percent < 100) col = scale(col, percent);
+                if (link & Snapshot::HEAD_CELL) {
+                    c.fill(sx, sy, v.cs, v.cs, col);
+                    continue;
+                }
+                c.fill(sx, sy, body, body, col);
+                if (link & Snapshot::LINK_RIGHT) c.fill(sx + body, sy, gap, body, col);
+                if (link & Snapshot::LINK_DOWN) c.fill(sx, sy + body, body, gap, col);
+            }
         }
     }
 
-    // Each player's snake, always: a white outline round the whole body, its own colour inside, and a ring that
-    // breathes round the head once a second (the name too while the board holds).
-    void drawPlayers(Canvas& c, const Snapshot& s, bool hold) const {
-        int cs, ox, oy;
-        geometry(s, cs, ox, oy);
+    // Each player's snake, always, found at a glance among hundreds: a thick white outline (black-edged) round the
+    // whole body, its own colour inside, and round the head a white and black ring that breathes once a second,
+    // colours no snake wears. Y adds a burst: the others dim and a big ring closes in on the head. The name shows
+    // while the board holds.
+    void drawPlayers(Canvas& c, const Snapshot& s, const View& v, bool hold) const {
+        constexpr int RIM = 2;  // the white outline's width, canvas pixels
         for (auto& h : s.humans) {
             if (h.body.empty()) continue;
-            for (int cell : h.body) c.fill(ox + (cell % s.width) * cs - 1, oy + (cell / s.width) * cs - 1, cs + 2, cs + 2, WHITE);
-            for (int cell : h.body) c.fill(ox + (cell % s.width) * cs, oy + (cell / s.width) * cs, cs, cs, s.cells[size_t(cell)]);
-            int x = ox + (h.head % s.width) * cs + cs / 2, y = oy + (h.head / s.width) * cs + cs / 2;
-            double phase = double(frameNo % FPS) / FPS;
-            int r = cs * 5 + int(cs * 4 * (0.5 - 0.5 * std::cos(6.283185307179586 * phase)));
-            c.frame(x - r, y - r, 2 * r, 2 * r, 3, h.color);
-            if (hold) {
-                int big = std::max(18, cs * 6);
-                c.text(x, std::max(0, y - big - 30), h.name, h.color, Size::TEXT, Align::CENTER);
+            int sx, sy;
+            for (int cell : h.body)
+                if (v.place(cell, sx, sy)) c.fill(sx - RIM - 1, sy - RIM - 1, v.cs + 2 * RIM + 2, v.cs + 2 * RIM + 2, 0x000000);
+            for (int cell : h.body)
+                if (v.place(cell, sx, sy)) c.fill(sx - RIM, sy - RIM, v.cs + 2 * RIM, v.cs + 2 * RIM, WHITE);
+            // its own colours, even where another snake crosses it (snakes overlap until 300 points); the head keeps
+            // the match's red flash while a rule changes for it
+            constexpr uint32_t ALERT = 0xFF3232;
+            for (int cell : h.body)
+                if (v.place(cell, sx, sy))
+                    c.fill(sx, sy, v.cs, v.cs, cell != h.head ? h.color : s.cells[size_t(cell)] == ALERT ? ALERT : h.headColor);
+            if (!v.place(h.head, sx, sy)) continue;
+            const int x = sx + v.cs / 2, y = sy + v.cs / 2;
+            const double phase = double(frameNo % FPS) / FPS;
+            const int r = 26 + int(14 * (0.5 - 0.5 * std::cos(6.283185307179586 * phase)));
+            c.ring(x, y, r + 2, 7, 0x000000);
+            c.ring(x, y, r, 3, WHITE);
+            if (burst > 0) {
+                // from beyond the screen's height down to the breathing ring
+                const int big = r + (H - r) * burst / BURST_FRAMES;
+                c.ring(x, y, big + 3, 11, 0x000000);
+                c.ring(x, y, big, 5, WHITE);
             }
+            if (hold) c.text(x, std::max(0, y - r - 40), h.name, WHITE, Size::LARGE, Align::CENTER);
         }
     }
 
@@ -487,8 +560,10 @@ struct Game {
         }
         const Snapshot& s = *snap;
         bool hold = m.holdFrames() > 0;
-        drawBoard(c, s, spotlight);
-        drawPlayers(c, s, hold);
+        const View v = viewOf(s);
+        drawBoard(c, s, v, burst > 0 ? 30 : 100);
+        drawPlayers(c, s, v, hold);
+        if (burst > 0) burst--;
         // messages at the top centre
         int y = 6;
         const int textWidth = 1100;
@@ -500,21 +575,24 @@ struct Game {
             c.paragraph(W / 2 - textWidth / 2, y + 3, textWidth, msg.text, msg.color, Size::TEXT, Align::CENTER);
             y += height + 2;
         }
-        // the players' points, bottom left, and how to light up their snakes
-        int py = H - 8 - int(s.humans.size()) * 30;
+        // the players' points, bottom left, and the buttons that find their snakes
+        const int scoreH = Canvas::lineHeight(Size::TITLE) + 4;
+        int py = H - 6 - int(s.humans.size()) * scoreH;
         if (!s.humans.empty()) {
-            std::string hint = spotlight ? tr("Y: ver todas", "Y: show all", "Y: ver todas")
-                                         : tr("Y: destacar tu serpiente", "Y: spotlight your snake", "Y: destacar sua cobra");
-            c.blend(4, py - 24, Canvas::textWidth(hint, Size::SMALL) + 12, 20, PANEL, 140);
-            c.text(10, py - 22, hint, DIM, Size::SMALL);
+            std::string hint = std::string(tr("Y: buscar tu serpiente · X: ", "Y: find your snake · X: ", "Y: achar sua cobra · X: ")) +
+                               (follow ? tr("ver todo el tablero", "whole board", "ver o tabuleiro todo")
+                                       : tr("acercar la cámara", "zoom in", "aproximar a câmera"));
+            const int hh = Canvas::lineHeight(Size::LARGE) + 4;
+            c.blend(4, py - hh - 2, Canvas::textWidth(hint, Size::LARGE) + 14, hh, PANEL, 210);
+            c.text(11, py - hh, hint, WHITE, Size::LARGE);
         }
         for (auto& h : s.humans) {
             std::string t = h.name + ": " + std::to_string(h.score);
             if (h.episodeBest > h.score)
                 t += fmt(tr(" (mejor del episodio %1)", " (episode best %1)", " (melhor do episódio %1)"), {std::to_string(h.episodeBest)});
-            c.blend(4, py - 2, Canvas::textWidth(t, Size::LARGE) + 12, 30, PANEL, 140);
-            c.text(10, py, t, h.color, Size::LARGE);
-            py += 30;
+            c.blend(4, py - 2, Canvas::textWidth(t, Size::TITLE) + 14, scoreH, PANEL, 210);
+            c.text(11, py, t, h.color, Size::TITLE);
+            py += scoreH;
         }
         // bottom right: how the device keeps up
         std::string hud = fmt(tr("turno %1 · episodio %2 · %3 serpientes · %4 turnos/s · turno %5 ms · %6",
@@ -522,9 +600,10 @@ struct Game {
                                  "turno %1 · episódio %2 · %3 cobras · %4 turnos/s · turno %5 ms · %6"),
                               {num(s.turn), std::to_string(s.episode), std::to_string(s.snakes), fixed(s.turnsPerSecond, 1),
                                fixed(s.tickMs, 1), s.budget});
-        int hw = Canvas::textWidth(hud, Size::SMALL);
-        c.blend(W - hw - 14, H - 22, hw + 12, 20, PANEL, 140);
-        c.text(W - 8, H - 20, hud, DIM, Size::SMALL, Align::RIGHT);
+        const int hudH = Canvas::lineHeight(Size::TEXT) + 4;
+        int hw = Canvas::textWidth(hud, Size::TEXT);
+        c.blend(W - hw - 16, H - hudH - 4, hw + 14, hudH, PANEL, 210);
+        c.text(W - 9, H - hudH - 2, hud, 0xD8E0E4, Size::TEXT, Align::RIGHT);
         for (int i = 0; i < 3; i++) c.fill(W - 56, 18 + i * 10, 32, 4, DIM);  // the game menu, for a finger
         if (m.settings().showRanking && !s.standings.empty()) drawRanking(c, s);
         if (m.countdown() && hold) {
@@ -623,7 +702,7 @@ struct Game {
 
     void drawMenu(Canvas& c) {
         auto snap = match->snapshot();
-        if (snap) drawBoard(c, *snap, spotlight);
+        if (snap) drawBoard(c, *snap, wholeBoard(*snap));
         else c.clear(BG);
         c.blend(0, 0, W, H, PANEL, 215);
         c.text(W / 2, 12, tr("Posiciones de este episodio", "This episode's standings", "Posições deste episódio"), GOLD, Size::LARGE,

@@ -37,7 +37,7 @@ struct ArenaConfig {
     int width = 195, height = 90, snakes = 10, foods = 8;
     int64_t seed = 1;
     int humans = 0;            // human players, the first snakes (0 to Rules::MAX_HUMANS)
-    int64_t budgetNanos = 0;   // per-call time budget for the statistics; 0 = Rules::budgetNanos(snakes)
+    int64_t budgetNanos = 0;   // per-call time the fuel stands for (nanosLeft, statistics); 0 = Rules::budgetNanos(snakes)
     int64_t fuel = 0;          // per-call fuel; 0 = Rules::budgetFuel(snakes), < 0 = unlimited
     int64_t memoryPerTactic = Rules::MEMORY_PER_TACTIC;
     int threads = 1;           // threads that run the tactics' decide() calls (the rest of the tick is serial)
@@ -55,10 +55,12 @@ public:
 
     // A new fuel budget per call (a device's own, measured while it plays); only between ticks. Ignored with
     // unlimited fuel (cfg.fuel < 0).
-    void setFuel(int64_t perCall) {
+    // A new fuel per call, and the time it stands for (nanosLeft(), the over-budget count) when nanos > 0.
+    void setFuel(int64_t perCall, int64_t nanos = 0) {
         if (cfg.fuel < 0 || perCall <= 0) return;
         fuel = perCall;
         cutoff = Rules::CUTOFF_FACTOR * perCall;
+        if (nanos > 0) budget = nanos;
     }
 
     // Hot reload: a new instance for every snake whose entry's implementation changed.
@@ -93,7 +95,7 @@ public:
     const ArenaConfig cfg;
     const int width, height, cells;
     PyRandom rng;
-    const int64_t budget;  // ns
+    int64_t budget;  // ns
     int64_t fuel;    // fuel budget per call: nanosLeft() reaches 0 there
     int64_t cutoff;  // fuel at which a call is cut off: Rules::CUTOFF_FACTOR x fuel
     std::vector<std::unique_ptr<Snake>> snakes;
