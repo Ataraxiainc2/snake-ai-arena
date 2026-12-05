@@ -27,7 +27,20 @@ battery (not charging) < 30% -> 0.75, < 15% -> 0.5. Refreshed every new episode 
 tournament. Each game in games.json keeps its budget and per-episode changes; telemetry keeps `fuel_per_call`.
 
 PC harness, 200 snakes, 15 s: 15.1 turns/s, 3.0 ms a turn, 3,262,027 fuel per call (this PC 1.55 M/ms on 8 threads,
-rules 125,000). Phone figures: see the EmuGaMind report of 2026-12-05.
+rules 125,000).
+
+S25 Ultra over adb (`build/android-arm64/game_harness`, watch mode, 15 turns/s asked, 180 s each, charging, room ~29 C):
+
+| Snakes | Board | Fuel per call (rules) | Device fuel/ms, 8 threads | Turns/s | Turn ms avg / max | AP / skin C, thermal status |
+|---|---|---|---|---|---|---|
+| 50 | 195x90 | 1,417,233 (500,000) | 673,186 | 14.9 | 6.9 / 10.3 | 29.5-30.5 / 29.6-29.9, 0 |
+| 200 | 390x180 | 1,435,283 (125,000) | 681,760 | 14.9 | 13.2 / 31.8 | 29.2-29.5 / 29.4-29.6, 0 |
+| 400 (388 placed) | 390x180 | 1,342,435 (64,432) | 637,657 | 14.9 | 17.6 / 47.0 | 28.9-29.8 / 29.3-29.7, 0 |
+
+The budget is 3-21x the rules' and the turn stays well inside the 66 ms frame (the tactics stop well before their
+fuel); the phone did not warm in 3 minutes, so the heat cap never acted and the budget never changed mid-game. The
+shell cannot read the battery files either (battery -1 in the harness); in EmuGaMind the player passes the battery
+(GET_DEVICE_POWER). Still to see: a long game (20+ minutes) on the phone in EmuGaMind, to watch the heat cap work.
 
 Open: no voice and no AI tactics analysis (the Kotlin game had both); the manifest URL in `make_rom.py` is a placeholder
 until this repository and its release exist (item 4 below); the game saves its files at unload and when a match ends.
