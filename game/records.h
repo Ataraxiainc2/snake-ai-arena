@@ -22,6 +22,7 @@ struct Settings {
     int food = NORMAL;
     bool showRanking = false;
     bool voice = true;             // lines read aloud with the phone's voice
+    bool aiAfterEpisode = true;    // the player's AI model comments each episode's end (when they have one)
     bool lockedBudget = false;     // the rules' fuel on every device, for tournaments
     long long lockedFuel = 0;      // a tournament's own fuel per call (only from the file); 0 = the rules'
     std::array<std::string, 4> names;

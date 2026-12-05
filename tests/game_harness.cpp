@@ -1,13 +1,19 @@
 // The Snake ROM's game outside EmuGaMind, as ISSAGAMDROID runs it: a host with plain-file downloads, frames paced at
-// 30 a second, a scripted pad, and chosen frames written as pictures (PPM) to check the screens. Built for the PC and
-// for the phone (run over adb, with the phone's real heat and battery) to measure the budget there.
+// the game's rate, a scripted pad, and chosen frames written as pictures (PPM) to check the screens. Built for the PC
+// and for the phone (run over adb, with the phone's real heat and battery) to measure the budget and the frame time
+// there (whole board and follow camera apart).
 //
 //   game_harness <rom dir> <work dir> [snakes] [humans] [seconds of play]
 //
+// No AI model by default (the game must say nothing about AI); HARNESS_AI="some text" stands for a player's model
+// that answers that text two seconds after it is asked (no model is called), and the menu's X asks it.
+//
 // The rom dir holds what the ROM unpacks to (game.cfg, tactics/<bundle>, tactics/manifest.json); saves and the cache
 // go under the work dir, pictures to <work dir>/frames.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
@@ -81,6 +87,28 @@ int speak(const char* t) {
 }
 int speaking() { return 0; }
 
+// The player's AI model, made up: ready only with HARNESS_AI; its answer is that text, two seconds after the ask.
+std::string aiPromptFile;
+std::chrono::steady_clock::time_point aiAskedAt;
+int aiReady() { return std::getenv("HARNESS_AI") ? 1 : 0; }
+int aiAsk(const char* prompt) {
+    if (!aiReady()) return 0;
+    aiAskedAt = std::chrono::steady_clock::now();
+    if (FILE* f = std::fopen(aiPromptFile.c_str(), "wb")) {
+        std::fputs(prompt, f);
+        std::fclose(f);
+    }
+    std::printf("[ai] asked (%zu characters)\n", std::strlen(prompt));
+    static int ticket = 0;
+    return ++ticket;
+}
+int aiAnswer(int, char* text, size_t size, char* model, size_t modelSize) {
+    if (std::chrono::steady_clock::now() - aiAskedAt < std::chrono::seconds(2)) return 0;
+    std::snprintf(text, size, "%s", std::getenv("HARNESS_AI"));
+    std::snprintf(model, modelSize, "%s", "Harness · fake answer");
+    return int(std::strlen(text));
+}
+
 void writePpm(const std::string& file, const std::vector<uint32_t>& px, int w, int h) {
     FILE* f = std::fopen(file.c_str(), "wb");
     if (!f) return;
@@ -133,6 +161,10 @@ int main(int argc, char** argv) {
     host.battery = battery;
     host.speak = speak;
     host.speaking = speaking;
+    host.ai_ready = aiReady;
+    host.ai_ask = aiAsk;
+    host.ai_answer = aiAnswer;
+    aiPromptFile = work + "/ai_prompt.txt";
     void* game = g->create(&host);
     if (!game) return 1;
     std::vector<uint32_t> px(size_t(g->width) * size_t(g->height));
@@ -146,35 +178,62 @@ int main(int argc, char** argv) {
     int fps = int(g->fps);
     int play = 10 * fps;  // the match starts at frame 10
     int end = play + seconds * fps;
-    std::vector<Press> presses = {{play, GD_START}, {end, GD_START}, {end + 20, GD_DOWN}, {end + 40, GD_B},
-                                  {end + 70, GD_START}, {end + 90, GD_RIGHT}, {end + 110, GD_A}};
-    std::vector<std::pair<int, std::string>> shots = {
-        {5, "setup"}, {play + 2, "preparing"}, {end - 1, "playing"}, {end + 30, "menu"}, {end + 140, "final"}};
+    // with a made-up AI, the menu's X asks it and the match goes on; its comment is pictured once it came
+    const bool ai = aiReady();
+    const int tail = ai ? 4 * fps : 0;
+    std::vector<Press> presses = {{play, GD_START}, {end, GD_START}, {end + 20, GD_DOWN}, {end + 40, ai ? GD_X : GD_B},
+                                  {end + 70 + tail, GD_START}, {end + 90 + tail, GD_RIGHT}, {end + 110 + tail, GD_A}};
+    std::vector<std::pair<int, std::string>> shots = {{5, "setup"}, {play + 2, "preparing"}, {end - 1, "playing"},
+                                                      {end + 30, "menu"}, {end + 140 + tail, "final"}};
+    if (ai) shots.push_back({end + 40 + 3 * fps, "ai_comment"});
+    // the follow camera (X) from half the run until 4 s before the end, timed apart; then Y (the burst, pictured a
+    // third of the way in) on the whole board, and X again for the last 2 s ("playing" shows it)
+    std::vector<int> xPresses;
     if (humans > 0 && seconds >= 20) {
-        // 3 s before the end Y (the "where am I" burst, pictured a third of the way in), then X (the follow camera
-        // for the last 2 s: "playing" shows it)
+        xPresses = {play + seconds * fps / 2, end - 4 * fps, end - 2 * fps};
+        for (int x : xPresses) presses.push_back({x, GD_X});
         presses.push_back({end - 3 * fps, GD_Y});
-        presses.push_back({end - 2 * fps, GD_X});
         shots.push_back({end - 3 * fps - 1, "board"});
         shots.push_back({end - 3 * fps + 12, "burst"});
+        shots.push_back({xPresses[0] + 2 * fps, "follow"});
+        // and the next frames one by one: how far the follow camera moves the board each frame
+        for (int k = 1; k <= 8; k++) shots.push_back({xPresses[0] + 2 * fps + k, "follow_" + std::to_string(k)});
     }
     for (int k = 1; k < seconds / 5; k++) shots.push_back({play + k * 5 * fps, "play_" + std::to_string(k * 5) + "s"});
     gd_input in{};
     auto next = std::chrono::steady_clock::now();
-    for (int frame = 0; frame <= end + 150; frame++) {
+    // each match frame's time (the game's frame call: drawing and the turns' bookkeeping), whole board and follow apart
+    std::vector<double> frameMs[2];
+    bool following = false;
+    for (int frame = 0; frame <= end + 150 + tail; frame++) {
         in.buttons[0] = 0;
         for (auto& p : presses)
             if (p.frame == frame) in.buttons[0] = p.buttons;
+        if (std::find(xPresses.begin(), xPresses.end(), frame) != xPresses.end()) following = !following;
         // the player steers in a slow square so the snake lives a while
         if (frame > play && frame < end && humans > 0) in.buttons[0] |= (frame / 45) % 4 == 0 ? GD_UP : (frame / 45) % 4 == 1 ? GD_RIGHT
                                                                         : (frame / 45) % 4 == 2 ? GD_DOWN : GD_LEFT;
+        const auto t0 = std::chrono::steady_clock::now();
         g->frame(game, &in, &f);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (frame > play + 5 * fps && frame < end) frameMs[following].push_back(ms);
         for (auto& s2 : shots)
             if (s2.first == frame) writePpm(frames + "/" + s2.second + ".ppm", px, g->width, g->height);
         next += std::chrono::microseconds(1000000 / fps);
         std::this_thread::sleep_until(next);
     }
     g->destroy(game);
+    const char* view[2] = {"whole board", "follow camera"};
+    for (int k = 0; k < 2; k++) {
+        auto& v = frameMs[k];
+        if (v.empty()) continue;
+        std::sort(v.begin(), v.end());
+        double sum = 0;
+        for (double x : v) sum += x;
+        std::printf("frame time, %s: %zu frames, average %.2f ms, 99th percentile %.2f ms, slowest %.2f ms (a frame "
+                    "every %.1f ms at %d fps)\n",
+                    view[k], v.size(), sum / double(v.size()), v[v.size() * 99 / 100], v.back(), 1000.0 / fps, fps);
+    }
     std::printf("done: pictures in %s\n", frames.c_str());
     return 0;
 }

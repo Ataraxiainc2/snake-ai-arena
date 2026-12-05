@@ -1,7 +1,9 @@
 #include "text.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <vector>
 
 namespace game {
@@ -26,7 +28,100 @@ const char* const PORTUGUESE[][2] = {
     {"Empedocles", "Empédocles"}, {"Anaximander", "Anaximandro"},
 };
 
+thread_local bool voice = false;
+
+const char* const MONTHS[3][12] = {
+    {"enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
+     "diciembre"},
+    {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+     "December"},
+    {"janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro",
+     "dezembro"},
+};
+
+bool digit(char c) { return c >= '0' && c <= '9'; }
+
+// A day's number since 1970 (civil calendar), to tell today and yesterday apart.
+long long dayNumber(int y, int m, int d) {
+    y -= m <= 2;
+    long long era = (y >= 0 ? y : y - 399) / 400;
+    long long yoe = y - era * 400;
+    long long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    return era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+}
+
+// "5.5" -> "cinco punto cinco" (versions up to 99.99).
+std::string versionWords(const std::string& v) {
+    size_t dot = v.find('.');
+    if (dot == std::string::npos || dot == 0 || dot + 1 >= v.size() || dot > 2 || v.size() - dot - 1 > 2) return v;
+    for (size_t i = 0; i < v.size(); i++)
+        if (i != dot && !digit(v[i])) return v;
+    return numberWords(std::stoi(v.substr(0, dot))) + " " + tr("punto", "point", "ponto") + " " +
+           numberWords(std::stoi(v.substr(dot + 1)));
+}
+
 }  // namespace
+
+ForVoice::ForVoice() : was_(voice) { voice = true; }
+ForVoice::~ForVoice() { voice = was_; }
+bool forVoice() { return voice; }
+
+std::string numberWords(int n) {
+    static const char* const ES[] = {"cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve",
+                                     "diez", "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete",
+                                     "dieciocho", "diecinueve", "veinte", "veintiuno", "veintidós", "veintitrés",
+                                     "veinticuatro", "veinticinco", "veintiséis", "veintisiete", "veintiocho", "veintinueve"};
+    static const char* const ES_TENS[] = {"", "", "", "treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa"};
+    static const char* const EN[] = {"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+                                     "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+                                     "eighteen", "nineteen"};
+    static const char* const EN_TENS[] = {"", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"};
+    static const char* const PT[] = {"zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove",
+                                     "dez", "onze", "doze", "treze", "catorze", "quinze", "dezesseis", "dezessete",
+                                     "dezoito", "dezenove"};
+    static const char* const PT_TENS[] = {"", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"};
+    if (n < 0 || n > 99) return std::to_string(n);
+    const int tens = n / 10, unit = n % 10;
+    switch (current) {
+        case Lang::ES:
+            if (n < 30) return ES[n];
+            return std::string(ES_TENS[tens]) + (unit ? std::string(" y ") + ES[unit] : "");
+        case Lang::PT:
+            if (n < 20) return PT[n];
+            return std::string(PT_TENS[tens]) + (unit ? std::string(" e ") + PT[unit] : "");
+        default:
+            if (n < 20) return EN[n];
+            return std::string(EN_TENS[tens]) + (unit ? std::string("-") + EN[unit] : "");
+    }
+}
+
+std::string percent(long long n) {
+    return voice ? std::to_string(n) + " " + tr("por ciento", "percent", "por cento") : std::to_string(n) + " %";
+}
+
+std::string day(const std::string& iso) {
+    if (iso.size() < 10 || !digit(iso[0]) || iso[4] != '-' || iso[7] != '-') return iso;
+    const int y = std::atoi(iso.substr(0, 4).c_str()), m = std::atoi(iso.substr(5, 2).c_str()),
+              d = std::atoi(iso.substr(8, 2).c_str());
+    if (m < 1 || m > 12 || d < 1 || d > 31) return iso;
+    const std::time_t t = std::time(nullptr);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &t);
+#else
+    localtime_r(&t, &local);
+#endif
+    const int year = local.tm_year + 1900;
+    if (voice) {
+        const long long ago = dayNumber(year, local.tm_mon + 1, local.tm_mday) - dayNumber(y, m, d);
+        if (ago == 0) return tr("hoy", "today", "hoje");
+        if (ago == 1) return tr("ayer", "yesterday", "ontem");
+    }
+    const char* month = MONTHS[int(current)][m - 1];
+    const bool sameYear = voice && y == year;
+    if (current == Lang::EN) return std::string(month) + " " + std::to_string(d) + (sameYear ? "" : ", " + std::to_string(y));
+    return std::to_string(d) + " de " + month + (sameYear ? "" : " de " + std::to_string(y));
+}
 
 void setLang(const std::string& code) { current = code == "es" ? Lang::ES : code == "pt" ? Lang::PT : Lang::EN; }
 Lang lang() { return current; }
@@ -51,6 +146,17 @@ std::string fmt(const std::string& pattern, std::initializer_list<std::string> v
 }
 
 std::string num(long long v) {
+    if (voice && v >= 10000) {
+        // aloud: rounded down, and said so
+        const long long millions = v / 1000000, thousands = v / 1000;
+        const bool exact = millions > 0 ? v % 1000000 == 0 : v % 1000 == 0;
+        std::string amount;
+        if (millions == 1) amount = tr("un millón", "a million", "um milhão");
+        else if (millions > 1) amount = num(millions) + " " + tr("millones", "million", "milhões");
+        else amount = std::to_string(thousands) + " " + tr("mil", "thousand", "mil");
+        return exact ? amount : tr("más de ", "over ", "mais de ") + amount;
+    }
+    if (voice) return std::to_string(v);
     std::string digits = std::to_string(v < 0 ? -v : v);
     std::string out;
     const char* sep = current == Lang::EN ? "," : ".";
@@ -64,7 +170,9 @@ std::string num(long long v) {
 std::string counted(long long n, const Noun& noun) {
     bool one = n == 1;
     const char* word = tr(one ? noun.es1 : noun.es, one ? noun.en1 : noun.en, one ? noun.pt1 : noun.pt);
-    return num(n) + " " + word;
+    // "más de un millón de jugadas", "mais de 2 milhões de jogadas" (English needs no "of")
+    const bool of = voice && n >= 1000000 && current != Lang::EN;
+    return num(n) + (of ? " de " : " ") + word;
 }
 
 std::string fixed(double v, int decimals) {
@@ -103,7 +211,26 @@ std::string speakable(const std::string& name) {
         else word += c;
     }
     flush();
-    return out.empty() ? name : out;
+    if (out.empty()) return name;
+    if (!voice) return out;
+    // aloud: "Qwen3.8" -> "Qwen tres punto ocho"; parameter counts ("375B", "A23B") left out
+    std::string spoken;
+    size_t i = 0;
+    while (i <= out.size()) {
+        size_t end = out.find(' ', i);
+        if (end == std::string::npos) end = out.size();
+        std::string w = out.substr(i, end - i);
+        i = end + 1;
+        if (w.empty()) continue;
+        const bool count = w.size() >= 2 && (w.back() == 'B' || w.back() == 'b') && digit(w[w.size() - 2]);
+        if (count) continue;
+        size_t split = 0;
+        while (split < w.size() && !digit(w[split])) split++;
+        std::string letters = w.substr(0, split), rest = w.substr(split);
+        if (!rest.empty() && rest.find('.') != std::string::npos) w = (letters.empty() ? "" : letters + " ") + versionWords(rest);
+        spoken += (spoken.empty() ? "" : " ") + w;
+    }
+    return spoken.empty() ? out : spoken;
 }
 
 }  // namespace game

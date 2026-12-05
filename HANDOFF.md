@@ -1,4 +1,4 @@
-# Hand-off: phase 3 done (the ROM on ISSAGAMDROID); DAN's three 400-snake rounds in
+# Hand-off: phase 3 done (the ROM on ISSAGAMDROID); DAN's three 400-snake rounds and round 4 in
 
 ## State (phase 3, 2026-12-05)
 
@@ -105,6 +105,32 @@ became noise). Changes:
   25k of 1.25M; MAI Code's best went from 235 to 274 with the wider search. The first test ran ~28 min (24,921 turns)
   at 34.6 C skin max, thermal 0: the heat cap never had to act on the S25.
 
+
+### Round 4 (2026-12-05): the player's AI comments, a voice for the ear, a gliding camera
+
+- **AI comment** (`game/commentary.*`). gamdroid ABI 3 adds `ai_ready`, `ai_ask`, `ai_answer` (EmuGaMind's player
+  answers them with the model and key the user set up in the profile: `CoreAiEffect.kt`, environment requests
+  `0x20003`-`0x20005`). Without a model the game shows and says nothing about AI (no setup row, no menu line). With
+  one: a comment at each episode's end (setup row "Comentario de tu IA", on by default) or on demand with X in the
+  game menu; one request at a time, never per turn. The prompt (English, ~1 KB) carries the top five and the players
+  further down with their points, best and deaths by cause, and asks for at most 60 words of plain text in the game's
+  language. The answer shows for 40 s (B closes it) and the voice reads it before anything else.
+- **Voice for the ear.** Every spoken line is built twice (`Watch::say(lambda)`): for the screen, then inside
+  `ForVoice` (`game/text.h`), where numbers above 9,999 are rounded in words ("más de 12 mil", "más de un millón de
+  jugadas"), model versions are spelled ("Claude Opus cinco punto cinco", "Qwen tres punto ocho"; "375B" dropped),
+  dates are "hoy", "ayer" or "14 de marzo de 2025", percentages "5 por ciento", brackets become commas and
+  underscores spaces. The top five is read as names only. `tests/voice_test.cpp` renders every line (events, reports,
+  all facts) in es/en/pt with huge numbers and fails on 5+ digits in a row, ISO dates, `_`, `·`, `|` or `%`; it also
+  checks the AI comment without a model and with a made-up answer.
+- **60 fps, gliding X camera.** The game asks for 60 frames a second (the play clock carries the milliseconds'
+  remainder; pad repeats are in seconds). The follow camera is a critically damped spring (omega 10, about 3 cells
+  behind at 15 turns/s) in fractional cells, drawn with a pixel shift and one extra column and row, taking the wrap
+  the short way; a respawn or X jumps at once. On the S25 the board moves 1-2 px a frame instead of a cell per turn.
+- S25, 400 + 1 player, 150 s: frame 1.18 ms average (2.71 ms 99th percentile) on the whole board, 1.25 ms (2.54)
+  following; turn 7.0 / 23.7 ms average/max; 0.33 of a core; AP 34.5-35.6 C, skin 32.6-32.9 C, status 0. The
+  harness takes `HARNESS_AI="text"` for a made-up model and times frames by view.
+- Not done: the snakes' heads are not interpolated between turns in the zoomed view (the board glides, the snakes
+  still step a cell per turn).
 
 ## State (phase 2, 2026-12-05)
 

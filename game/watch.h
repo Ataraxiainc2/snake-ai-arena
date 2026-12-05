@@ -51,6 +51,9 @@ public:
     std::vector<Message> current(int64_t now) const;
     // The next line to read aloud (the most urgent still fresh), or "" when there is none; it leaves the queue.
     std::string nextToSpeak(int64_t now);
+    // Every report and fact at once, whatever their schedule, each line handed to `heard` as the voice would read
+    // it (the voice test checks them all).
+    void reportAll(int64_t now, const std::function<void(const std::string&)>& heard);
 
     static constexpr int64_t MESSAGE_MS = 5000;
 
@@ -61,6 +64,9 @@ private:
     };
     void add(Message m);
     void say(const std::string& text, uint32_t color, int64_t now, Voice voice, bool report = false, int64_t ms = MESSAGE_MS);
+    // A line built twice: for the screen, then for the ear (ForVoice: numbers, versions and dates in words).
+    void say(const std::function<std::string()>& line, uint32_t color, int64_t now, Voice voice, bool report = false,
+             int64_t ms = MESSAGE_MS);
     void speak(const std::string& text, Voice voice, int64_t now);
     void event(const sbr::GameEvent& e, int64_t now);
     void leader(int64_t now);

@@ -1,7 +1,7 @@
 // The slot between ISSAGAMDROID, the console of EmuGaMind's own games, and the game module a ROM carries
 // (`game.so`, exporting `gamdroid_game`). Only C calls and plain structures cross it: the console and the game each
 // carry their own C++ runtime. A game draws its own frames and reads the pads; the console gives it its folders,
-// downloads, the phone's heat and battery, and passes its frames and the pads between it and EmuGaMind's player.
+// downloads, the phone's heat, battery and voice, the player's AI model, and passes its frames and the pads between it and EmuGaMind's player.
 // The same file is copied into every game's source; GAMDROID_ABI changes when anything here changes.
 #ifndef GAMDROID_H
 #define GAMDROID_H
@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define GAMDROID_ABI 2
+#define GAMDROID_ABI 3
 #define GAMDROID_PADS 4
 
 // The pad's buttons as bits of gd_input::buttons, named as on an Xbox pad (A at the bottom, B on the right).
@@ -72,6 +72,16 @@ struct gd_host {
     int (*speak)(const char* text);
     // 1 while the voice reads a line.
     int (*speaking)(void);
+    // The AI model the player set up in EmuGaMind's profile (their own key). 1 when one is ready to answer; 0 when
+    // there is none, and then the game says nothing about AI.
+    int (*ai_ready)(void);
+    // Sends `prompt` to that model in the background: a ticket above 0, or 0 when there is no model or the last
+    // request is still waiting (one at a time).
+    int (*ai_ask)(const char* prompt);
+    // The answer to `ticket`: 0 while it is coming, -1 when it failed or the ticket is not the latest, otherwise the
+    // answer's length in bytes. Copies up to `size` - 1 bytes of it and a 0 into `text`, and the model's name the
+    // same way into `model`.
+    int (*ai_answer)(int ticket, char* text, size_t size, char* model, size_t model_size);
 };
 
 // Where the game draws: 32-bit pixels 0x00RRGGBB, `pitch` bytes from one row to the next.

@@ -1,6 +1,7 @@
 // Snake Battle Royale on ISSAGAMDROID: the game module a ROM carries (gamdroid.h). Every screen is drawn here and
 // played with the pad (or a finger): the setup, the name keyboard, the match with its messages, the standings in
-// the game menu (Start) and the final report. The match itself is match.h; the tactics bundle comes from updates.h.
+// the game menu (Start) and the final report. The match itself is match.h; the tactics bundle comes from updates.h;
+// the player's own AI model comments an episode through commentary.h.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -9,6 +10,7 @@
 #include <vector>
 
 #include "canvas.h"
+#include "commentary.h"
 #include "gamdroid.h"
 #include "match.h"
 #include "records.h"
@@ -20,9 +22,9 @@ namespace game {
 namespace {
 
 constexpr int W = 1560, H = 720;  // 13:6, the phones' screen; cells of 4/6/8/12 px fill it on every board
-constexpr int FPS = 30;
+constexpr int FPS = 60;  // the display's pace: the board moves 15 turns a second, the follow camera glides
 constexpr int64_t GAP_NS = 400'000'000;  // longer between two frames: the console was paused
-constexpr int REPEAT_START = 12, REPEAT_EVERY = 4;
+constexpr int REPEAT_START = FPS * 2 / 5, REPEAT_EVERY = FPS * 2 / 15;  // a held direction repeats after 0.4 s
 constexpr int STICK = 16000;
 
 constexpr uint32_t BG = 0x0E1216, PANEL = 0x000000, WHITE = 0xFFFFFF, DIM = 0x90A4AE, ACCENT = 0x00C846,
@@ -30,7 +32,7 @@ constexpr uint32_t BG = 0x0E1216, PANEL = 0x000000, WHITE = 0xFFFFFF, DIM = 0x90
 
 enum Screen { SETUP, KEYBOARD, MATCH, MENU, FINAL };
 
-enum Row { PLAYERS, SNAKES, BOARD, RIVALS, SPEED, FOOD, BUDGET, RANKING, VOICE, NAMES, PLAY, ROWS };
+enum Row { PLAYERS, SNAKES, BOARD, RIVALS, SPEED, FOOD, BUDGET, RANKING, VOICE, AI, NAMES, PLAY, ROWS };
 
 // Buttons pressed this frame (edges) with auto-repeat on the directions; the stick counts as the d-pad.
 struct Pads {
@@ -112,11 +114,19 @@ struct Game {
     int64_t frameNo = 0;     // frames drawn, for what pulses
     bool follow = false;        // X: the camera follows the first player, cells twice the size
     int burst = 0;              // Y: frames left of "where am I" (the others dimmed, a ring closing on the head)
-    int camX = 0, camY = 0;     // the follow camera's centre (board cell), kept while the player waits to respawn
+    // The follow camera's centre in board cells (fractions too) and its speed, cells a second: a critically damped
+    // spring pulls it toward the first player's head every frame, so the board glides between turns; kept while the
+    // player waits to respawn.
+    double camX = 0, camY = 0, camVX = 0, camVY = 0;
+    bool camSet = false;
+    Commentary ai;
+    std::string aiText, aiModel, aiSay;  // the comment on screen, its model, and what the voice still has to read
+    int64_t aiUntil = 0;                 // frame: the comment leaves the screen
+    bool aiFailed = false, wasEnded = false;
     std::string lastMatch;  // one line about the last match, for the setup
     std::string bestPlayer;
 
-    explicit Game(const gd_host* h) : host(h), saveDir(h->save_dir) {
+    explicit Game(const gd_host* h) : host(h), saveDir(h->save_dir), ai(h) {
         setLang(h->lang ? h->lang : "en");
         settings = Settings::load(saveDir + "/settings.json");
         updates = std::make_unique<Updates>(h);
@@ -171,6 +181,9 @@ struct Game {
                                       : tr("medido en este equipo", "measured on this device", "medido neste aparelho");
             case RANKING: return s.showRanking ? tr("sí", "yes", "sim") : tr("no", "no", "não");
             case VOICE: return s.voice ? tr("sí", "yes", "sim") : tr("no", "no", "não");
+            case AI:
+                return s.aiAfterEpisode ? tr("al final de cada episodio", "at each episode's end", "no fim de cada episódio")
+                                        : tr("solo desde el menú (Start)", "only from the menu (Start)", "só pelo menu (Start)");
             case NAMES:
                 if (s.humans == 0) return "—";
                 return fmt(tr("Jugador %1: %2", "Player %1: %2", "Jogador %1: %2"), {std::to_string(namePlayer + 1), s.nameOf(namePlayer)});
@@ -189,6 +202,7 @@ struct Game {
             case BUDGET: return tr("Tiempo de pensar", "Thinking budget", "Tempo de pensar");
             case RANKING: return tr("Posiciones en juego", "Standings in game", "Posições no jogo");
             case VOICE: return tr("Voz (mensajes leídos)", "Voice (messages read aloud)", "Voz (mensagens lidas)");
+            case AI: return tr("Comentario de tu IA", "Your AI's comment", "Comentário da sua IA");
             case NAMES: return tr("Nombres", "Names", "Nomes");
             default: return "";
         }
@@ -216,6 +230,7 @@ struct Game {
             case BUDGET: s.lockedBudget = !s.lockedBudget; break;
             case RANKING: s.showRanking = !s.showRanking; break;
             case VOICE: s.voice = !s.voice; break;
+            case AI: s.aiAfterEpisode = !s.aiAfterEpisode; break;
             case NAMES:
                 if (s.humans > 0) namePlayer = (namePlayer + d + s.humans) % s.humans;
                 break;
@@ -237,19 +252,32 @@ struct Game {
         }
     }
 
-    static int rowY(int r) { return 92 + r * 40; }
+    // The setup's rows on screen: the AI comment's only when the player has a model (nothing about AI otherwise).
+    std::vector<int> rows() const {
+        std::vector<int> v;
+        for (int r = 0; r < ROWS; r++)
+            if (r != AI || ai.available()) v.push_back(r);
+        return v;
+    }
+    static int rowY(int position) { return 84 + position * 38; }
 
     void setupInput() {
         uint32_t b = pads.any();
-        if (b & GD_UP) row = (row + ROWS - 1) % ROWS;
-        if (b & GD_DOWN) row = (row + 1) % ROWS;
+        const std::vector<int> shown = rows();
+        const int n = int(shown.size());
+        int at = int(std::find(shown.begin(), shown.end(), row) - shown.begin());
+        if (at == n) at = n - 1;  // the AI row went away
+        if (b & GD_UP) at = (at + n - 1) % n;
+        if (b & GD_DOWN) at = (at + 1) % n;
+        row = shown[size_t(at)];
         if (b & GD_LEFT) change(row, -1);
         if (b & GD_RIGHT) change(row, 1);
         if (b & GD_A) activate(row);
         else if (b & GD_START) startMatch();
         if (!pads.tap || screen != SETUP) return;
-        for (int r = 0; r < ROWS; r++) {
-            if (pads.ty < rowY(r) - 3 || pads.ty >= rowY(r) + 37) continue;
+        for (int k = 0; k < n; k++) {
+            const int r = shown[size_t(k)];
+            if (pads.ty < rowY(k) - 3 || pads.ty >= rowY(k) + 35) continue;
             if (r == PLAY) {
                 startMatch();
             } else if (row != r) {
@@ -265,11 +293,12 @@ struct Game {
 
     void drawSetup(Canvas& c) {
         c.clear(BG);
-        c.text(W / 2, 18, "Snake Battle Royale", ACCENT, Size::TITLE, Align::CENTER);
-        for (int r = 0; r < ROWS; r++) {
-            int y = rowY(r);
+        c.text(W / 2, 14, "Snake Battle Royale", ACCENT, Size::TITLE, Align::CENTER);
+        const std::vector<int> shown = rows();
+        for (int k = 0; k < int(shown.size()); k++) {
+            const int r = shown[size_t(k)], y = rowY(k);
             bool sel = r == row;
-            if (sel) c.fill(300, y - 3, 960, 37, SELECT);
+            if (sel) c.fill(300, y - 3, 960, 35, SELECT);
             if (r == PLAY) {
                 c.text(W / 2, y, std::string("▶ ") + tr("Jugar", "Play", "Jogar"), sel ? GOLD : WHITE, Size::LARGE, Align::CENTER);
                 continue;
@@ -380,6 +409,11 @@ struct Game {
         settings.save(saveDir + "/settings.json");
         match = std::make_unique<Match>(host, settings, updates->current(), updates->rom(), saveDir);
         screen = MATCH;
+        aiText.clear();
+        aiSay.clear();
+        aiUntil = 0;
+        wasEnded = false;
+        camSet = false;
     }
 
     void endMatch(bool showReport) {
@@ -420,21 +454,52 @@ struct Game {
         return v;
     }
 
-    // The match's view now (the follow camera keeps its last centre while the player waits to respawn).
-    View viewOf(const Snapshot& s) {
-        View v = wholeBoard(s);
-        if (!follow || s.humans.empty()) return v;
-        if (s.humans[0].head >= 0) {
-            camX = s.humans[0].head % s.width;
-            camY = s.humans[0].head / s.width;
+    // `d` taken round the board's wrap: the shortest way, between -size/2 and size/2.
+    static double wrapped(double d, int size) {
+        d = std::fmod(d, double(size));
+        if (d > size / 2.0) d -= size;
+        if (d < -size / 2.0) d += size;
+        return d;
+    }
+
+    // One frame of the follow camera: a critically damped spring toward the head's centre, crossing the board's
+    // wrap the short way. A far jump (a respawn, X pressed) is taken at once.
+    void moveCamera(const Snapshot& s) {
+        if (s.humans.empty() || s.humans[0].head < 0) return;
+        const double tx = s.humans[0].head % s.width + 0.5, ty = s.humans[0].head / s.width + 0.5;
+        const double dx = wrapped(tx - camX, s.width), dy = wrapped(ty - camY, s.height);
+        const View whole = wholeBoard(s);
+        const int cols = std::max(1, W / (whole.cs * FOLLOW_ZOOM)), rows = std::max(1, H / (whole.cs * FOLLOW_ZOOM));
+        if (!camSet || std::abs(dx) > cols / 3.0 || std::abs(dy) > rows / 3.0) {
+            camX = tx;
+            camY = ty;
+            camVX = camVY = 0;
+            camSet = true;
+            return;
         }
+        constexpr double OMEGA = 10.0, DT = 1.0 / FPS;  // about 3 cells behind at 15 turns a second
+        camVX += (OMEGA * OMEGA * dx - 2 * OMEGA * camVX) * DT;
+        camVY += (OMEGA * OMEGA * dy - 2 * OMEGA * camVY) * DT;
+        camX = std::fmod(camX + camVX * DT + s.width, double(s.width));
+        camY = std::fmod(camY + camVY * DT + s.height, double(s.height));
+    }
+
+    // The match's view now: the whole board, or the follow camera's window, moved by whole pixels between cells.
+    View viewOf(const Snapshot& s) const {
+        View v = wholeBoard(s);
+        if (!follow || s.humans.empty() || !camSet) return v;
         v.cs *= FOLLOW_ZOOM;
-        v.cols = std::min(s.width, W / v.cs);
-        v.rows = std::min(s.height, H / v.cs);
-        v.x0 = ((camX - v.cols / 2) % s.width + s.width) % s.width;
-        v.y0 = ((camY - v.rows / 2) % s.height + s.height) % s.height;
-        v.ox = (W - v.cols * v.cs) / 2;
-        v.oy = (H - v.rows * v.cs) / 2;
+        const int cols = std::min(s.width, W / v.cs), rows = std::min(s.height, H / v.cs);
+        // the window's left edge in cells, its whole part the first column and its fraction a shift in pixels
+        const double left = camX - cols / 2.0, top = camY - rows / 2.0;
+        const double fx = std::floor(left), fy = std::floor(top);
+        v.x0 = ((int(fx) % s.width) + s.width) % s.width;
+        v.y0 = ((int(fy) % s.height) + s.height) % s.height;
+        // one more column and row cover the edge the shift uncovers (unless the window already holds the board)
+        v.cols = std::min(s.width, cols + 1);
+        v.rows = std::min(s.height, rows + 1);
+        v.ox = (W - cols * v.cs) / 2 - int(std::lround((left - fx) * v.cs));
+        v.oy = (H - rows * v.cs) / 2 - int(std::lround((top - fy) * v.cs));
         return v;
     }
 
@@ -466,7 +531,11 @@ struct Game {
             }
         }
         if ((b & GD_Y) && m.humans() > 0) burst = BURST_FRAMES;
-        if ((b & GD_X) && m.humans() > 0) follow = !follow;
+        if ((b & GD_X) && m.humans() > 0) {
+            follow = !follow;
+            camSet = false;  // from the head at once, then gliding
+        }
+        if ((b & GD_B) && aiUntil > frameNo) aiUntil = 0;  // B puts the AI's comment away
         bool menuTap = pads.tap && pads.tx > W - 90 && pads.ty < 90;
         if (m.episodeEnded() && ((b & GD_A) || (pads.tap && !menuTap))) m.goOn();
         if ((b & GD_START) || menuTap) {
@@ -558,6 +627,7 @@ struct Game {
         }
         const Snapshot& s = *snap;
         bool hold = m.holdFrames() > 0;
+        if (follow) moveCamera(s);
         const View v = viewOf(s);
         drawBoard(c, s, v, burst > 0 ? 30 : 100);
         drawPlayers(c, s, v, hold);
@@ -609,6 +679,63 @@ struct Game {
             c.text(W / 2, H / 2 - 90, std::to_string(std::max(1, n)), WHITE, Size::DIGITS, Align::CENTER);
         }
         if (m.episodeEnded()) drawEpisodeEnd(c, s, m.episodeWaitLeftMs());
+        drawComment(c);
+    }
+
+    // ---- the player's AI model ----
+
+    static constexpr int COMMENT_FRAMES = 40 * FPS;
+
+    // An episode's end asks for a comment (if the setup wants one); the answer shows for COMMENT_FRAMES and is read
+    // aloud before anything else. Without a model none of this runs.
+    void commentary() {
+        if (!match) return;
+        const bool ended = match->episodeEnded();
+        if (ended && !wasEnded && settings.aiAfterEpisode)
+            if (auto snap = match->snapshot()) ai.ask(*snap, true);
+        wasEnded = ended;
+        if (frameNo % 15 == 0) ai.poll();
+        std::string text, model;
+        bool failed = false;
+        if (!ai.take(text, model, failed)) return;
+        aiFailed = failed;
+        aiText = text;
+        aiModel = model;
+        aiSay = failed ? "" : text;
+        aiUntil = frameNo + (failed ? 4 * FPS : COMMENT_FRAMES);
+    }
+
+    void askComment() {
+        if (auto snap = match->snapshot()) ai.ask(*snap, false);
+    }
+
+    void drawComment(Canvas& c) const {
+        const int w = 1100, x = (W - w) / 2;
+        if (ai.waiting()) {
+            std::string t = tr("Tu IA está escribiendo un comentario…", "Your AI is writing a comment…", "Sua IA está escrevendo um comentário…");
+            int tw = Canvas::textWidth(t, Size::TEXT) + 20, th = Canvas::lineHeight(Size::TEXT) + 6;
+            c.blend((W - tw) / 2, H - 150, tw, th, PANEL, 190);
+            c.text(W / 2, H - 147, t, DIM, Size::TEXT, Align::CENTER);
+            return;
+        }
+        if (aiUntil <= frameNo) return;
+        if (aiFailed) {
+            std::string t = tr("Tu IA no respondió esta vez", "Your AI did not answer this time", "Sua IA não respondeu desta vez");
+            int tw = Canvas::textWidth(t, Size::TEXT) + 20, th = Canvas::lineHeight(Size::TEXT) + 6;
+            c.blend((W - tw) / 2, H - 150, tw, th, PANEL, 190);
+            c.text(W / 2, H - 147, t, DIM, Size::TEXT, Align::CENTER);
+            return;
+        }
+        const int perLine = std::max(1, (w - 40) / Canvas::charWidth(Size::TEXT));
+        const int lines = (Canvas::length(aiText) + perLine - 1) / perLine + 1;  // a line spare for the wrapping
+        const int lh = Canvas::lineHeight(Size::TEXT), sh = Canvas::lineHeight(Size::SMALL);
+        const int h = 16 + sh + 6 + lines * lh;
+        const int y = H - 110 - h;
+        panel(c, x, y, w, h, 225);
+        c.text(x + 20, y + 8, std::string(tr("Comentario de tu IA", "Your AI's comment", "Comentário da sua IA")) + " · " + aiModel +
+                                  tr(" · B: cerrar", " · B: close", " · B: fechar"),
+               DIM, Size::SMALL);
+        c.paragraph(x + 20, y + 14 + sh, w - 40, aiText, WHITE, Size::TEXT);
     }
 
     static sbr::Standings::Labels labels() {
@@ -689,7 +816,11 @@ struct Game {
         if (b & (GD_LEFT | GD_RIGHT)) menuButton ^= 1;
         bool tapGoOn = pads.tap && pads.ty > H - 80 && pads.tx < W / 2;
         bool tapEnd = pads.tap && pads.ty > H - 80 && pads.tx >= W / 2;
-        if ((b & (GD_B | GD_START)) || tapGoOn || ((b & GD_A) && menuButton == 0)) {
+        // X (or its button) asks the player's AI about the episode so far, then the match goes on
+        bool askAi = ai.available() && !ai.waiting() &&
+                     ((b & GD_X) || (pads.tap && pads.ty > H - 132 && pads.ty <= H - 92 && std::abs(pads.tx - W / 2) < 260));
+        if (askAi) askComment();
+        if ((b & (GD_B | GD_START)) || tapGoOn || askAi || ((b & GD_A) && menuButton == 0)) {
             screen = MATCH;
             match->frame(FPS, true);  // the players are marked before anything moves
         } else if (tapEnd || ((b & GD_A) && menuButton == 1)) {
@@ -720,6 +851,14 @@ struct Game {
             int x = i == 0 ? W / 4 : 3 * W / 4;
             if (i == menuButton) c.fill(x - 220, H - 66, 440, 44, SELECT);
             c.text(x, H - 60, buttons[i], i == menuButton ? GOLD : WHITE, Size::LARGE, Align::CENTER);
+        }
+        if (ai.available()) {
+            const bool busy = ai.waiting();
+            c.text(W / 2, H - 126,
+                   busy ? tr("Tu IA está escribiendo un comentario…", "Your AI is writing a comment…", "Sua IA está escrevendo um comentário…")
+                        : tr("X: comentario de tu IA sobre este episodio", "X: your AI's comment on this episode",
+                             "X: comentário da sua IA sobre este episódio"),
+                   busy ? DIM : ACCENT, Size::TEXT, Align::CENTER);
         }
         c.text(W / 2, H - 92,
                tr("↑↓ LB RB: recorrer · ←→ elegir · A: aceptar · B: seguir", "↑↓ LB RB: scroll · ←→ choose · A: accept · B: go on",
@@ -802,6 +941,14 @@ struct Game {
     void speak() {
         if (!settings.voice || !host->speak || !host->speaking || frameNo < nextLineAt) return;
         if (match->state() != Match::State::PLAYING || host->speaking()) return;
+        // the AI's comment goes before the match's lines
+        if (!aiSay.empty()) {
+            if (host->speak(aiSay.c_str())) {
+                aiSay.clear();
+                nextLineAt = frameNo + FPS;
+            }
+            return;
+        }
         std::string line = match->nextToSpeak();
         if (!line.empty() && host->speak(line.c_str())) nextLineAt = frameNo + FPS;
     }
@@ -824,6 +971,7 @@ struct Game {
         }
         if (screen == MATCH && match) {
             match->frame(FPS, gap);
+            commentary();
             speak();
         }
         Canvas c(f.pixels, f.width, f.height, int(f.pitch / 4));

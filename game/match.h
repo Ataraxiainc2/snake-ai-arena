@@ -106,7 +106,8 @@ private:
     Settings settings_;
     TacticsSource source_, fallback_;
     std::string saveDir_;
-    int humans_ = 0, fps_ = 30;
+    int humans_ = 0, fps_ = 60;
+    int64_t msCarry_ = 0;  // frame thread: the play clock's milliseconds still to count
 
     std::unique_ptr<sbr::Bundle> bundle_;
     std::vector<std::unique_ptr<sbr::TacticEntry>> entries_;

@@ -48,8 +48,8 @@ if(SBR_RUNNER)
 endif()
 
 if(SBR_GAME)
-  set(SBR_GAME_SOURCES game/budget.cpp game/canvas.cpp game/json.cpp game/looks.cpp game/match.cpp game/records.cpp game/sha256.cpp
-      game/snake_game.cpp game/text.cpp game/updates.cpp game/watch.cpp)
+  set(SBR_GAME_SOURCES game/budget.cpp game/canvas.cpp game/commentary.cpp game/json.cpp game/looks.cpp game/match.cpp
+      game/records.cpp game/sha256.cpp game/snake_game.cpp game/text.cpp game/updates.cpp game/watch.cpp)
   set_source_files_properties(${SBR_GAME_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wshadow")
   if(ANDROID)
     # game.so: what ISSAGAMDROID loads from the ROM; it exports only gamdroid_game
@@ -69,6 +69,10 @@ if(SBR_GAME)
     add_executable(looks_test tests/looks_test.cpp game/looks.cpp)
     target_include_directories(looks_test PRIVATE game)
     target_link_libraries(looks_test PRIVATE sbr_engine)
+    # every line the voice can read, in the three languages, written for the ear; and the AI's prompt
+    add_executable(voice_test tests/voice_test.cpp ${SBR_GAME_SOURCES})
+    target_include_directories(voice_test PRIVATE game)
+    target_link_libraries(voice_test PRIVATE sbr_engine sbr_loader)
   endif()
   if(ANDROID)
     target_link_libraries(game_harness PRIVATE android)

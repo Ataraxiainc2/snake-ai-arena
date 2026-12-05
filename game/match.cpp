@@ -184,7 +184,10 @@ void Match::run() {
 void Match::frame(int fps, bool gap) {
     fps_ = std::max(1, fps);
     if (state_ != State::PLAYING) return;
-    int64_t ms = 1000 / fps_;
+    // whole milliseconds, the remainder carried, so the play clock keeps the real pace at any frame rate
+    msCarry_ += 1000;
+    const int64_t ms = msCarry_ / fps_;
+    msCarry_ %= fps_;
     playMs_ += ms;
     std::lock_guard<std::mutex> g(lock_);
     if (gap && !countdown_ && hold_ <= 0) {

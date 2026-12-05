@@ -106,6 +106,16 @@ void Watch::say(const std::string& text, uint32_t color, int64_t now, Voice voic
     speak(text, voice, now);
 }
 
+void Watch::say(const std::function<std::string()>& line, uint32_t color, int64_t now, Voice voice, bool report, int64_t ms) {
+    add(Message{line(), color, now + ms, report});
+    std::string spoken;
+    {
+        ForVoice ear;
+        spoken = line();
+    }
+    speak(spoken, voice, now);
+}
+
 void Watch::announce(const std::string& text, uint32_t color, int64_t now, int64_t ms, bool spoken) {
     if (spoken) say(text, color, now, Voice::PLAYER, true, ms);
     else add(Message{text, color, now + ms, true});
@@ -114,17 +124,22 @@ void Watch::announce(const std::string& text, uint32_t color, int64_t now, int64
 // A line waits to be heard while it is fresh; at most MAX_SPOKEN wait, the least urgent and oldest dropped first.
 void Watch::speak(const std::string& text, Voice voice, int64_t now) {
     static constexpr int64_t FRESH_MS[4] = {8000, 15000, 90000, 6000};
-    // the screen's separators read as pauses
+    ForVoice ear;
+    // the screen's separators read as pauses, brackets as commas
     std::string t = text;
     for (size_t p; (p = t.find(" · ")) != std::string::npos;) t.replace(p, std::string(" · ").size(), ". ");
+    for (size_t p; (p = t.find(" (")) != std::string::npos;) t.replace(p, 2, ", ");
+    for (size_t p; (p = t.find(')')) != std::string::npos;) t.erase(p, 1);
     // the AI models by their model name in plain words, as on the Kotlin game's voice
     if (ctx_.arena)
         for (auto& sp : ctx_.arena->snakes) {
             if (sp->kind != sbr::Kind::TACTIC) continue;
-            std::string shown = ctx_.nameOf(*sp);
-            size_t p = t.find(shown);
-            if (p != std::string::npos) t.replace(p, shown.size(), speakable(shown));
+            const std::string shown = ctx_.nameOf(*sp), heard = speakable(shown);
+            for (size_t p = 0; (p = t.find(shown, p)) != std::string::npos; p += heard.size()) t.replace(p, shown.size(), heard);
         }
+    // a learner past the philosophers' list is "Philosopher_184": the number read as one
+    for (char& c : t)
+        if (c == '_') c = ' ';
     std::lock_guard<std::mutex> g(lock_);
     for (auto& w : toSpeak_)
         if (w.text == t) return;
@@ -156,6 +171,22 @@ std::vector<Message> Watch::current(int64_t now) const {
     for (auto& m : messages_)
         if (m.until >= now) v.push_back(m);
     return v;
+}
+
+void Watch::reportAll(int64_t now, const std::function<void(const std::string&)>& heard) {
+    auto drain = [&] {
+        for (std::string t; !(t = nextToSpeak(now)).empty();) heard(t);
+    };
+    top5(now);
+    drain();
+    for (auto& e : schedule_) {
+        (this->*e.action)(now);
+        drain();
+    }
+    for (int k = 0; k <= FACT_COUNT; k++) {
+        fact(now);
+        drain();
+    }
 }
 
 void Watch::take(std::vector<sbr::GameEvent>& events, int64_t now) {
@@ -196,8 +227,12 @@ void Watch::event(const sbr::GameEvent& e, int64_t now) {
         int64_t turns = std::atoll(e.detail.c_str());
         if (turns <= 0 || turns >= record_) return;
         record_ = turns;
-        t = fmt(tr("%1 llegó a 10 puntos en %2, el más rápido hasta ahora", "%1 reached 10 points in %2, the fastest so far",
-                   "%1 chegou a 10 pontos em %2, o mais rápido até agora"), {n, counted(turns, TURNS)});
+        auto line = [n, turns] {
+            return fmt(tr("%1 llegó a 10 puntos en %2, el más rápido hasta ahora", "%1 reached 10 points in %2, the fastest so far",
+                          "%1 chegou a 10 pontos em %2, o mais rápido até agora"), {n, counted(turns, TURNS)});
+        };
+        say(line, colorOf(e.snake), now, e.snake < ctx_.humans ? Voice::PLAYER : Voice::GAME);
+        return;
     } else if (e.kind == "died") {
         t = death(n, e.detail);
     } else {
@@ -247,12 +282,23 @@ void Watch::top5(int64_t now) {
     std::vector<const sbr::Snake*> v;
     for (auto& s : ctx_.arena->snakes) v.push_back(s.get());
     std::stable_sort(v.begin(), v.end(), [](auto* x, auto* y) { return x->rankingScore() > y->rankingScore(); });
-    std::string list;
-    for (int i = 0; i < TOP && i < int(v.size()); i++) {
-        if (i) list += "  |  ";
-        list += std::to_string(i + 1) + ". " + ctx_.nameOf(*v[size_t(i)]) + " (" + fixed(v[size_t(i)]->rankingScore(), 1) + ")";
-    }
-    say(tr("Históricamente: ", "Historically: ", "Historicamente: ") + list, WHITE, now, Voice::INFO);
+    const int n = std::min(TOP, int(v.size()));
+    if (n == 0) return;
+    say([&] {
+        std::string list;
+        for (int i = 0; i < n; i++) {
+            const sbr::Snake& s = *v[size_t(i)];
+            if (!forVoice()) {
+                if (i) list += "  |  ";
+                list += std::to_string(i + 1) + ". " + ctx_.nameOf(s) + " (" + fixed(s.rankingScore(), 1) + ")";
+            } else {
+                // aloud only the names, in order: "X, Y, Z y W"
+                list += (i == 0 ? "" : i == n - 1 ? tr(" y ", " and ", " e ") : ", ") + words(s);
+            }
+        }
+        return forVoice() ? fmt(tr("Las mejores de siempre: %1", "The best ever: %1", "As melhores de sempre: %1"), {list})
+                          : tr("Históricamente: ", "Historically: ", "Historicamente: ") + list;
+    }, WHITE, now, Voice::INFO);
 }
 
 void Watch::player(int64_t now) {
@@ -263,20 +309,22 @@ void Watch::player(int64_t now) {
     const sbr::Snake& s = *a.snakes[size_t(i)];
     auto order = a.episodeStandings();
     int place = int(std::find(order.begin(), order.end(), &s) - order.begin()) + 1;
-    std::string points = s.score == s.episodeBest
-                             ? counted(s.episodeBest, POINTS)
-                             : fmt(tr("%1 en este episodio", "%1 in this episode", "%1 neste episódio"), {counted(s.episodeBest, POINTS)});
-    say(fmt(tr("%1 · puesto %2 de %3 · %4 · %5 hasta ahora", "%1 · number %2 of %3 · %4 · %5 so far",
-               "%1 · posição %2 de %3 · %4 · %5 até agora"),
-            {ctx_.playerName(i), std::to_string(place), std::to_string(a.snakes.size()), points, counted(s.foodsEaten, FOODS)}),
-        colorOf(i), now, Voice::GAME, true, REPORT_MS);
+    say([&] {
+        std::string points = s.score == s.episodeBest
+                                 ? counted(s.episodeBest, POINTS)
+                                 : fmt(tr("%1 en este episodio", "%1 in this episode", "%1 neste episódio"), {counted(s.episodeBest, POINTS)});
+        return fmt(tr("%1 · puesto %2 de %3 · %4 · %5 hasta ahora", "%1 · number %2 of %3 · %4 · %5 so far",
+                      "%1 · posição %2 de %3 · %4 · %5 até agora"),
+                   {ctx_.playerName(i), num(place), num(int(a.snakes.size())), points, counted(s.foodsEaten, FOODS)});
+    }, colorOf(i), now, Voice::GAME, true, REPORT_MS);
 }
 
 void Watch::food(int64_t now) {
     const int n = ctx_.arena->foodCount();
-    say(n == 1 ? std::string(tr("1 punto de comida disponible", "1 food point available", "1 ponto de comida disponível"))
-               : fmt(tr("%1 puntos de comida disponibles", "%1 food points available", "%1 pontos de comida disponíveis"), {num(n)}),
-        WHITE, now, Voice::GAME, true, REPORT_MS);
+    say([n] {
+        return n == 1 ? std::string(tr("1 punto de comida disponible", "1 food point available", "1 ponto de comida disponível"))
+                      : fmt(tr("%1 puntos de comida disponibles", "%1 food points available", "%1 pontos de comida disponíveis"), {num(n)});
+    }, WHITE, now, Voice::GAME, true, REPORT_MS);
 }
 
 void Watch::models(int64_t now) {
@@ -287,11 +335,12 @@ void Watch::models(int64_t now) {
         if (!ever || s->bestScore() > ever->bestScore()) ever = s.get();
     }
     if (!lead) return;
-    say(fmt(tr("Modelos de IA · va primero %1 (%2) · históricamente el mejor: %3 (%4)",
-               "AI models · %1 leads (%2) · historically the best: %3 (%4)",
-               "Modelos de IA · %1 vai na frente (%2) · historicamente o melhor: %3 (%4)"),
-            {words(*lead), counted(lead->score, POINTS), words(*ever), counted(ever->bestScore(), POINTS)}),
-        colorOf(lead->id), now, Voice::INFO, true, REPORT_MS);
+    say([&] {
+        return fmt(tr("Modelos de IA · va primero %1 (%2) · históricamente el mejor: %3 (%4)",
+                      "AI models · %1 leads (%2) · historically the best: %3 (%4)",
+                      "Modelos de IA · %1 vai na frente (%2) · historicamente o melhor: %3 (%4)"),
+                   {words(*lead), counted(lead->score, POINTS), words(*ever), counted(ever->bestScore(), POINTS)});
+    }, colorOf(lead->id), now, Voice::INFO, true, REPORT_MS);
 }
 
 void Watch::dqn(int64_t now) {
@@ -307,20 +356,22 @@ void Watch::dqn(int64_t now) {
     if (!top) return;
     int random = int(eps / n * 100);
     int memory = ctx_.brain ? ctx_.brain->size : 0;
-    say(fmt(tr("Serpientes DQN (aprenden jugando) · históricamente la mejor: %1 (%2) · aún prueban al azar el %3 % · recuerdan %4",
-               "DQN snakes (they learn by playing) · historically the best: %1 (%2) · still try at random %3 % · remember %4",
-               "Cobras DQN (aprendem jogando) · historicamente a melhor: %1 (%2) · ainda tentam ao acaso %3 % · lembram %4"),
-            {words(*top), counted(top->bestScore(), POINTS), std::to_string(random), counted(memory, MOVES)}),
-        colorOf(top->id), now, Voice::INFO, true, REPORT_MS);
+    say([&] {
+        return fmt(tr("Serpientes DQN (aprenden jugando) · históricamente la mejor: %1 (%2) · aún prueban al azar el %3 · recuerdan %4",
+                      "DQN snakes (they learn by playing) · historically the best: %1 (%2) · still try at random %3 · remember %4",
+                      "Cobras DQN (aprendem jogando) · historicamente a melhor: %1 (%2) · ainda tentam ao acaso %3 · lembram %4"),
+                   {words(*top), counted(top->bestScore(), POINTS), percent(random), counted(memory, MOVES)});
+    }, colorOf(top->id), now, Voice::INFO, true, REPORT_MS);
 }
 
 void Watch::best(int64_t now) {
     const Player* p = ctx_.players ? ctx_.players->best() : nullptr;
     if (!p) return;
-    say(fmt(tr("Históricamente el mejor jugador humano: %1 · %2 (%3) · %4", "Historically the best human player: %1 · %2 (%3) · %4",
-               "Historicamente o melhor jogador humano: %1 · %2 (%3) · %4"),
-            {p->name, counted(p->best, POINTS), p->bestDay, counted(p->games, GAMES)}),
-        GOLD, now, Voice::INFO, true, REPORT_MS);
+    say([p] {
+        return fmt(tr("Históricamente el mejor jugador humano: %1 · %2 (%3) · %4", "Historically the best human player: %1 · %2 (%3) · %4",
+                      "Historicamente o melhor jogador humano: %1 · %2 (%3) · %4"),
+                   {p->name, counted(p->best, POINTS), day(p->bestDay), counted(p->games, GAMES)});
+    }, GOLD, now, Voice::INFO, true, REPORT_MS);
 }
 
 void Watch::hint(int64_t now) {
