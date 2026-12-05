@@ -1,4 +1,4 @@
-// expect: runs out of fuel
+// expect: median call is cut off
 #include "snake_api.h"
 
 using namespace sapi;

@@ -72,6 +72,11 @@ inline int64_t budgetNanos(int snakes) {
 constexpr int64_t FUEL_PER_MS = 250'000;
 inline int64_t budgetFuel(int snakes) { return budgetNanos(snakes) * FUEL_PER_MS / 1'000'000; }
 
+// As the Kotlin arena, which plays a call over twice its time budget at random: a call is cut off (a timeout, a
+// random move) only at twice its fuel budget, while its nanosLeft() reaches 0 at the budget itself. So a tactic that
+// stops searching at nanosLeft() <= 0 keeps the best move it found, as in Kotlin.
+constexpr int64_t CUTOFF_FACTOR = 2;
+
 // Call depth and memory per tactic instance.
 constexpr int MAX_DEPTH = 512;
 constexpr int64_t MEMORY_PER_TACTIC = 1LL << 20;

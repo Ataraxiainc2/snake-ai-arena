@@ -90,6 +90,7 @@ int benchCommand(const Options& o) {
         s->decCount = 0;
         s->decSumMs = s->decMaxMs = 0;
         s->timeouts = s->decOver = 0;
+        s->exceptions = s->invalid = 0;
         s->fuelSum = s->fuelMax = 0;
     }
     int64_t total = 0, decide = 0, maxTick = 0;
@@ -111,7 +112,9 @@ int benchCommand(const Options& o) {
         best = std::max(best, s->bestScore());
     }
     avgLen /= double(arena.snakes.size());
-    std::string fuel = arena.fuel >= INT64_MAX / 8 ? std::string("unlimited") : std::to_string(arena.fuel);
+    std::string fuel = arena.fuel >= INT64_MAX / 8
+                           ? std::string("unlimited")
+                           : std::to_string(arena.fuel) + " (cut off at " + std::to_string(arena.cutoff) + ")";
     std::printf("%d snakes (%d tactics, %d DQN) on %dx%d, %d foods, %d threads, fuel %s per call; warm-up %d turns in "
                 "%.1f s\n",
                 snakes, wanted, dqn, w, h, cfg.foods, cfg.threads, fuel.c_str(), warm, warmMs / 1000);

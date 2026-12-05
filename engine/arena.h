@@ -86,7 +86,8 @@ public:
     const int width, height, cells;
     PyRandom rng;
     const int64_t budget;  // ns
-    const int64_t fuel;    // per call
+    const int64_t fuel;    // fuel budget per call: nanosLeft() reaches 0 there
+    const int64_t cutoff;  // fuel at which a call is cut off: Rules::CUTOFF_FACTOR x fuel
     std::vector<std::unique_ptr<Snake>> snakes;
     std::vector<int> foods;
     std::vector<int> distinct;   // per cell: how many different snakes have a cell there

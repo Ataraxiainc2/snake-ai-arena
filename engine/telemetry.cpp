@@ -162,6 +162,7 @@ bool write(const std::string& file, const Arena& a, const Brain* brain, const Fi
                  {"episodes", num(a.episode)},
                  {"budget_ms", json(round(double(a.budget) / 1e6, 3))},
                  {"fuel_per_call", num(a.fuel)},
+                 {"fuel_cutoff", num(a.cutoff)},
                  {"threads", num(a.cfg.threads)},
                  {"seed", num(a.cfg.seed)},
                  {"run", object(run)}};
@@ -170,7 +171,7 @@ bool write(const std::string& file, const Arena& a, const Brain* brain, const Fi
         "[rank, name, ranking_score, max_score, code_chars, code_factor, type]; llm.<name>: max (all games) / "
         "max_game (this game) / now score, foods, deaths by cause, death_score_phase, killed_by, ms = decide() wall "
         "time per call (avg, p99, max, over_budget = calls above arena.budget_ms), fuel = units per call (avg, max); "
-        "timeouts = calls cut off at arena.fuel_per_call (played at random), median_turns_to 10/100/200/300, "
+        "timeouts = calls cut off at arena.fuel_cutoff, twice the fuel per call (played at random), median_turns_to 10/100/200/300, "
         "last_lives rows = [score, cause, killer, turns lived].";
     std::string o = "{\n";
     o += " \"readme\": " + json(readme) + ",\n";

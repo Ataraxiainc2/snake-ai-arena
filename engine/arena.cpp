@@ -43,6 +43,7 @@ Arena::Arena(const ArenaConfig& c, const std::vector<TacticEntry*>& tactics, Bra
       rng(c.seed),
       budget(c.budgetNanos > 0 ? c.budgetNanos : Rules::budgetNanos(c.snakes)),
       fuel(c.fuel == 0 ? Rules::budgetFuel(c.snakes) : (c.fuel < 0 ? INT64_MAX / 4 : c.fuel)),
+      cutoff(c.fuel < 0 ? INT64_MAX / 4 : Rules::CUTOFF_FACTOR * fuel),
       distinct(size_t(cells)),
       bodies(size_t(cells)),
       foodIndex(c.width, c.height, c.foods),
@@ -119,7 +120,7 @@ void Arena::createTactic(Snake& s) {
     destroyTactic(s);
     s.tacticImpl = s.entry ? s.entry->impl : nullptr;
     if (!s.tacticImpl) return;
-    SbrCall call{fuel, cfg.memoryPerTactic, Rules::MAX_DEPTH, 0};
+    SbrCall call{cutoff, cfg.memoryPerTactic, Rules::MAX_DEPTH, 0};
     s.tactic = s.tacticImpl->create(&call);
     if (!s.tactic && s.firstError.empty()) s.firstError = std::string("constructor: ") + faultName(call.fault);
 }
@@ -524,10 +525,10 @@ void Arena::decide(Snake& s, Features& f, bool learning) {
     s.fault = 0;
     int64_t t0 = now();
     if (s.tactic) {
-        SbrCall call{fuel, cfg.memoryPerTactic, Rules::MAX_DEPTH, 0};
+        SbrCall call{cutoff, cfg.memoryPerTactic, Rules::MAX_DEPTH, 0};
         s.chosen = s.tacticImpl->decide(s.tactic, &s.perception, &call);
         s.fault = call.fault;
-        s.fuelUsed = fuel - call.fuel;
+        s.fuelUsed = cutoff - call.fuel;
     } else {
         s.chosen = -1;
         s.fault = sapi::detail::CRASH;
@@ -541,6 +542,8 @@ void Arena::fillPerception(Snake& s, Features& f) {
     p.marks = Access::scratch(f.marks.data(), int(f.marks.size()));
     p.queue = Access::scratch(f.queue.data(), int(f.queue.size()));
     Access::markCounter(p, &f.markCounter);
+    // nanosLeft(): the fuel budget stands for the time budget; with unlimited fuel, the fuel the budget would get
+    Access::clock(p, cutoff, cfg.fuel < 0 ? budget * Rules::FUEL_PER_MS / 1'000'000 : fuel, budget);
     p.width = width;
     p.height = height;
     p.turn = frame;
@@ -576,7 +579,7 @@ void Arena::applyTacticChoice(Snake& s) {
     s.fuelMax = std::max(s.fuelMax, s.fuelUsed);
     int chosen = s.chosen;
     if (s.fault == sapi::detail::FUEL) {
-        // cut off: the turn is lost, as a Kotlin call over twice its budget
+        // cut off at twice the fuel budget: the turn is lost, as a Kotlin call over twice its time budget
         s.timeouts++;
         chosen = valid[size_t(rng.choiceIndex(int(valid.size())))];
     } else {

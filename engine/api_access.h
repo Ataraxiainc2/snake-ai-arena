@@ -21,6 +21,12 @@ struct Access {
         return e;
     }
     static void markCounter(Perception& p, int* c) { p.markCounter_ = c; }
+    // The fuel clock behind nanosLeft(): this call's fuel, the fuel worth the whole time budget, the budget in ns.
+    static void clock(Perception& p, i64 callFuel, i64 clockFuel, i64 budgetNanos) {
+        p.callFuel_ = callFuel;
+        p.clockFuel_ = clockFuel;
+        p.budgetNanos_ = budgetNanos;
+    }
     static void rivals(Perception& p, const int* best, const int* owner, const int* second) {
         p.rivalBest_ = best;
         p.rivalOwner_ = owner;

@@ -7,7 +7,7 @@
 // This header includes nothing, so the checker can parse a tactic for any target without a C++ library.
 #pragma once
 
-#define SAPI_VERSION 1
+#define SAPI_VERSION 2
 
 namespace sapi {
 
@@ -163,11 +163,13 @@ public:
         return p_[i];
     }
     const T& last() const { return (*this)[n_ - 1]; }
-    bool contains(const T& v) const {
+    bool contains(const T& v) const { return indexOf(v) >= 0; }
+    // The first index holding v, or -1.
+    int indexOf(const T& v) const {
         detail::charge(1 + n_ / 16);
         for (int i = 0; i < n_; i++)
-            if (p_[i] == v) return true;
-        return false;
+            if (p_[i] == v) return i;
+        return -1;
     }
     Iter<View, T> begin() const { return Iter<View, T>(*this, 0); }
     Iter<View, T> end() const { return Iter<View, T>(*this, n_); }
@@ -268,11 +270,13 @@ public:
         if (n_ == 0) detail::fail(detail::BOUNDS);
         n_--;
     }
-    bool contains(const T& v) const {
+    bool contains(const T& v) const { return indexOf(v) >= 0; }
+    // The first index holding v, or -1.
+    int indexOf(const T& v) const {
         detail::charge(1 + n_ / 16);
         for (int i = 0; i < n_; i++)
-            if (p_[i] == v) return true;
-        return false;
+            if (p_[i] == v) return i;
+        return -1;
     }
     void reserve(int n) {
         if (n <= cap_) return;
@@ -401,6 +405,17 @@ public:
     // Fuel left in this call (the budget is the same on every phone and PC); negative never: at 0 the call ends.
     i64 fuelLeft() const { return detail::tls->fuel; }
 
+    // Kotlin's nanosLeft(), on a clock made of fuel so that it is the same on every machine: the call's time budget
+    // in nanoseconds, less the fuel used so far at the rate the budget gives (budget / fuel per call; 4 ns per unit
+    // with today's rules). It reaches 0 when the fuel runs out, so a loop that stops at nanosLeft() <= 0 never sees
+    // it: the call is cut off first. Use it to scale a search to the budget (fewer snakes, more time per call).
+    i64 nanosLeft() const {
+        i64 left = clockFuel_ - (callFuel_ - detail::tls->fuel);
+        if (left < -clockFuel_) left = -clockFuel_;
+        // in double: exact while |left| * budget < 2^53 (always with today's rules), never overflowing past it
+        return clockFuel_ > 0 ? i64(double(left) * double(budgetNanos_) / double(clockFuel_)) : 0;
+    }
+
     // The distance from foods[i] to the nearest enemy head, in moves on an empty board (Manhattan, the shorter way
     // round while toroidal); 0x7fffffff when there are no enemies.
     int foodRivalDistance(int i) const {
@@ -414,6 +429,9 @@ public:
 
 private:
     int* markCounter_ = nullptr;
+    i64 callFuel_ = 0;     // the fuel this call started with
+    i64 clockFuel_ = 0;    // the fuel that stands for the whole time budget (callFuel_, unless fuel is unlimited)
+    i64 budgetNanos_ = 0;  // the call's time budget
     const int* rivalBest_ = nullptr;
     const int* rivalOwner_ = nullptr;
     const int* rivalSecond_ = nullptr;
@@ -446,5 +464,8 @@ inline int floorMod(int v, int m) {
 }
 
 constexpr int INT_MAX_VALUE = 0x7fffffff;
+constexpr int INT_MIN_VALUE = -0x7fffffff - 1;
+constexpr i64 LONG_MAX_VALUE = 0x7fffffffffffffffLL;
+constexpr i64 LONG_MIN_VALUE = -LONG_MAX_VALUE - 1;
 
 }  // namespace sapi

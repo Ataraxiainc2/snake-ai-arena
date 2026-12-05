@@ -1,4 +1,121 @@
-# Hand-off: phase 1 done, phase 2 next
+# Hand-off: phase 2 done, phase 3 next
+
+## State (phase 2, 2026-12-05)
+
+### The 19 tactics
+
+`tactics/` holds the 19 published Kotlin tactics (the files git tracks in `PYGAMES/kotlin/tactics`, not the locally
+excluded ones), one `.cpp` each with the Kotlin file's name, translated move for move. None uses `Random`. The
+mapping, as in `reference/`: fields stay fields; `p.marks`/`p.queue` are passed to helpers as `const Scratch&`
+(an engine view may not live in a field); `IntArray` parameters become `const View<int>&`; Kotlin's local functions
+(DeepSeek, Gemini 3.8 Flash, Kiro, Grok) become members and the locals they read become fields; `repeat(n)` and
+`x in a..b` become loops and comparisons; `minOfOrNull` (IAN) is a loop; Kotlin's `if` expressions become `?:`
+with the same grouping. All 19 pass `sbr check` (no fault, no invalid move, nothing cut off) and
+`tests/test_checker.py`, which now also accepts every file in `tactics/` and the example of `tactics/rules_cpp.txt`.
+
+API additions (`snake_api.h`, `SAPI_VERSION` 2, so the loader refuses bundles built against version 1):
+
+- `nanosLeft()`: 18 of the 19 read Kotlin's `nanosLeft()` (all but DeepSeek). Here it is a clock made of fuel:
+  the call's time budget less the fuel used at the rate the budget gives (the fuel budget stands for the time
+  budget, 4 ns per unit today; with unlimited fuel, the fuel the budget would get). It is the same on every machine, so the thresholds the tactics use (MAI: search cap 48 below 0.3 ms, 160 below 1 ms;
+  Flash-Lite: stop the flood under 50 us; Qwen: under 80 ns; the rest: stop between candidates at 0) give the same
+  moves on a phone and a PC. Computed in double, so a 10 s budget does not overflow.
+- `View::indexOf` and `Vec::indexOf` (Argon uses `foods.indexOf`), `INT_MIN_VALUE`, `LONG_MAX_VALUE`,
+  `LONG_MIN_VALUE`.
+
+Engine change: **a call is cut off at twice its fuel budget** (`Rules::CUTOFF_FACTOR = 2`), while `nanosLeft()`
+reaches 0 at the budget. Before, both happened at the budget, so a tactic never saw `nanosLeft() <= 0`: the call
+was killed and played at random. In a 20,000-turn 400-snake game that cut off 3,952 calls of 15 tactics (176 to 371
+each, about 0.05%), where Kotlin's tactics stop between candidates and keep their best move. Kotlin itself plays a
+call at random only over twice its time budget, so this is the same rule. With it: 0 cut-offs in the same game, on
+the PC and on the phone; the heaviest calls stop at 86,000-103,000 fuel (the cut-off is 125,000).
+`sbr check` follows Kotlin's Check.kt: FAIL when the median call is cut off, WARNING when the crowd average is
+above the budget. Telemetry has `fuel_cutoff` next to `fuel_per_call`.
+
+Smaller changes: `sbr bench` also resets error and invalid counts after the warm-up; `tools/sbr_build.py` orders a
+folder's files by name, case-sensitive (the Kotlin loader's order, which decides the snakes' order).
+
+### Parity with Kotlin (`tools/tactic_parity.py`)
+
+Each run plays `bench --fill-loaded --no-time-limit --seed 7 --digest 100` here and in the Kotlin arena (from a
+scratch folder holding only that run's `.kt` files) and compares every digest line.
+
+**Exact: identical on every board.** With `--budget-us 10000000` on both sides (no clock threshold is ever reached,
+so Kotlin is repeatable):
+
+- each of the 19 alone (every snake plays it): 400 snakes 390x180, 50 snakes 195x90, 20 snakes 40x30 (3,000
+  turns), and a long 20-snake game (10,000 turns, 85 digest lines, scores past 300, rivals' bodies killing):
+  76 runs, all identical;
+- all 19 together: 400, 50, 20 and 120 snakes (120x60), and the long 20-snake game: identical (run again with
+  the final build, cut-off included: "all identical").
+
+Several tactics play the very same game as others in some of these runs (e.g. Haiku, ByteDance and Grok on the long
+board): their code differs only in branches those games never reach. Gemini Flash-Lite never eats (best 0 in every
+run, in Kotlin too): its `bl()` treats a food cell as a wall while the board wraps.
+
+**At the real budgets Kotlin is not repeatable, so it cannot match bit for bit.** Kotlin's `nanosLeft()` reads the
+wall clock: a JIT compile or a GC pause pushes a call past a threshold and changes its move. Two Kotlin runs of the
+same command (all 19, default budget) differ from each other on every board (first differing turns 1 and 49 at 400
+snakes, 17 and 21 at 50, 966 on the 20-snake board in one of the two runs; the other matched C++ exactly there).
+The C++ side is the same on every run and machine. Single tactics at the real budget: DeepSeek (no clock), MAI at 50
+snakes and Flash-Lite at 400 and 50 match Kotlin exactly in two runs; MAI at 400 snakes differs, and its two Kotlin
+runs differ from each other (turns 385 and 1014), so that is the clock too. Up to its first slow call, MAI matches,
+which shows the fuel clock gives the same 48-cell cap as Kotlin's 0.25 ms budget.
+
+### Bench: the 19 together (`bench --fill-loaded --seed 7`, 2,000 warm-up + 500 timed turns, default fuel)
+
+Every snake plays one of the 19 (copies in file order). 50 snakes on 195x90, 200 and 400 on 390x180. Same digests
+on the PC (1 and 24 threads) and on the phone (1 and 8 threads) at every size. 0 timeouts, 0 errors everywhere.
+
+| snakes | PC 1 thread | PC 24 threads | Phone 1 thread | Phone 8 threads |
+|---|---|---|---|---|
+| 50 | 0.99 ms/turn (1010/s) | 0.15 ms (6686/s) | 1.05 ms (951/s) | 0.42 ms (2407/s) |
+| 200 | 3.68 ms (272/s) | 0.46 ms (2166/s) | 4.24 ms (236/s) | 1.03 ms (975/s) |
+| 400 | 8.78 ms (114/s) | 1.02 ms (983/s) | 10.24 ms (98/s) | 2.46 ms (407/s) |
+
+PC: 24 logical CPUs, Windows 11, otherwise quiet. Phone: SM-S938B over adb (files in `/data/local/tmp/sbr_phase2`,
+removed after). Long game, 400 snakes, 20,000 timed turns (bodies 199 cells on average, best score 319): PC 24
+threads 1.19 ms/turn (842/s), phone 8 threads 3.66 ms/turn (273/s); same fuel figures on both, so the same game.
+A call costs more per call with many threads than with one (shared caches; 0.058 vs 0.030 ms for Flash Latest at 400
+snakes on the PC), but the turn is far shorter.
+
+Fuel per call, mean / max, in these 2,500-turn games (the same on PC and phone), against the budget (500,000 per
+call at 50 snakes, 125,000 at 200, 62,500 at 400; cut off at twice that). The last column is the 20,000-turn
+400-snake game, where bodies grow longer:
+
+| tactic | 50 snakes | 200 snakes | 400 snakes | 400, long game |
+|---|---|---|---|---|
+| Alibaba-Qwen3.8_Flash | 5,269 / 6,776 | 5,391 / 7,077 | 6,451 / 9,392 | 8,593 / 36,727 |
+| Anthropic-Claude_Haiku_5.5 | 7,300 / 9,603 | 7,009 / 9,271 | 8,763 / 11,673 | 9,559 / 89,412 |
+| Anthropic-Claude_Opus_5.5 | 9,094 / 11,458 | 9,060 / 12,579 | 10,540 / 14,933 | 11,735 / 89,487 |
+| Anthropic-Claude_Opus_5.5_High_IAN | 10,667 / 13,001 | 10,639 / 13,491 | 12,248 / 17,213 | 13,362 / 89,976 |
+| Anthropic-Claude_Sonnet_5.5 | 7,181 / 9,709 | 7,400 / 9,716 | 8,753 / 12,277 | 9,657 / 89,783 |
+| ByteDance-Seed_2.1_Turbo | 7,014 / 9,341 | 7,212 / 9,757 | 8,450 / 11,676 | 9,516 / 88,199 |
+| Cognition-SWE-1.6_Slow | 7,414 / 9,308 | 7,110 / 9,832 | 8,888 / 12,444 | 9,216 / 88,683 |
+| DeepSeek-DeepSeek_V4_Pro | 5,690 / 9,147 | 6,937 / 9,862 | 8,419 / 12,252 | 9,480 / 91,677 |
+| Google-Gemini_3.1_Pro_Preview | 5,961 / 9,617 | 6,169 / 9,368 | 8,123 / 11,960 | 10,341 / 86,425 |
+| Google-Gemini_3.8_Flash_Medium | 6,627 / 8,298 | 6,824 / 9,694 | 8,596 / 12,198 | 10,840 / 89,827 |
+| Google-Gemini_4_Argon_Medium | 9,271 / 12,154 | 9,004 / 11,576 | 10,904 / 15,637 | 11,991 / 103,226 |
+| Google-Gemini_Flash-Lite_Latest | 3,371 / 3,995 | 3,891 / 4,237 | 4,108 / 4,695 | 4,200 / 4,695 |
+| Google-Gemini_Flash_Latest | 13,036 / 15,131 | 12,364 / 16,537 | 13,669 / 20,388 | 15,791 / 86,461 |
+| Google-Gemini_Pro_Latest | 1,968 / 3,773 | 2,506 / 3,867 | 3,551 / 5,511 | 2,752 / 8,769 |
+| IFM-K2_Horizon_375B_A23B | 6,615 / 8,347 | 7,138 / 9,797 | 8,071 / 11,508 | 10,742 / 88,154 |
+| Microsoft-MAI-Code-1.1-Flash | 9,654 / 12,499 | 4,803 / 5,978 | 3,105 / 3,958 | 2,896 / 76,966 |
+| OpenAI-GPT-5.6_Terra_High | 10,805 / 13,664 | 9,833 / 14,059 | 11,436 / 16,017 | 12,814 / 86,243 |
+| Unknown-Kiro | 90 / 140 | 1,051 / 8,726 | 5,761 / 11,635 | 6,926 / 87,211 |
+| xAI-Grok_4.6_Medium | 6,897 / 8,740 | 7,139 / 9,430 | 8,575 / 12,352 | 9,292 / 89,172 |
+
+So a typical call uses 1-25% of today's budget; only the rare call with a long body reaches it, and those now stop
+there by themselves. MAI shrinks its search as the budget falls (48 cells at 400 snakes). Kiro plays a cheap greedy
+move below score 100.
+
+### Rules for the models
+
+`tactics/rules_cpp.txt` (the C++ counterpart of `kotlin/tactics/rules_kotlin.txt`): what an agent may do, the code
+shape, the API, the safe subset, limits and what a timeout or error costs, how a file is checked, the game, and one
+complete example tactic (checked by `tests/test_checker.py`). `tools/rules_chat_cpp.txt` is the short chat version.
+Per DAN (2026-12-05): no advice to improve entries in either file (no "what wins", no per-entry notes); improving the
+entries is DAN's own work, done apart.
 
 ## State (phase 1)
 
@@ -76,13 +193,13 @@ guess, not measured. The phone scales well at 8 threads.
 ### Choices to review
 
 - Fuel: `Rules::FUEL_PER_MS = 250,000` units per millisecond of the Kotlin time budget (one unit is about 4 ns of a
-  busy loop on this PC, and about the same on the phone). At 400 snakes a call gets 62,500 units. The reference
-  tactics use up to 5,500.
+  busy loop on this PC, and about the same on the phone). At 400 snakes a call gets 62,500 units and is cut off at
+  twice that (phase 2). The reference tactics use up to 5,500; the 19 tactics 3,000-14,000 on average (table above).
 - Memory per tactic instance: 1 MiB. Call depth: 512.
 - Tactics decide in parallel. Their moves are applied afterwards in list order, so the thread count does not
   change the game.
 - A fault other than fuel counts as an error (`exceptions`) and plays a random valid move, like an exception in
-  Kotlin. Running out of fuel counts as a timeout.
+  Kotlin. Running past the cut-off (twice the fuel budget) counts as a timeout.
 
 DAN (2026-12-05): these numbers are a start, to be calibrated as we test. The aim is not a light game but one that
 uses the machine fully at its peaks without wasting compute. To build in phase 3:
@@ -94,26 +211,33 @@ uses the machine fully at its peaks without wasting compute. To build in phase 3
 - No idle compute: threads follow the cores the device offers; heat and battery cap the target, not a fixed limit.
 - Memory and depth limits are raised or lowered from what the tactics actually use in long runs (telemetry).
 
-## Phase 2
+## Phase 3
 
-1. **Translate the 19 tactics** from `PYGAMES/kotlin/tactics/*.kt` into `tactics/*.cpp`, one file each, same
-   file names. Keep behaviour identical: follow the reference ports (`reference/`) for how Kotlin maps to the
-   subset (`IntArray` fields become `Vec<int>`, `HashSet`s of cells become `p.marks` + `p.newMark()`, BFS queues
-   use `p.queue`, `Random` would need a `sapi` generator: none is exposed yet). Check each file with
-   `build/pc/sbr.exe check tactics/X.cpp`. For parity, compare a bench with `--fill-loaded` against Kotlin's.
-2. **rules_cpp.txt**: the rules given to the models, the C++ counterpart of `kotlin/tactics/rules_kotlin.txt`.
-   Use the subset list in README.md and the API of `snake_api.h`, with one complete example tactic.
-3. **The ROM and the ISSAGAMDROID core**: link `libsbr_engine.a` and `libsbr_loader.a` (android-arm64, c++_static)
+1. **The ROM and the ISSAGAMDROID core**: link `libsbr_engine.a` and `libsbr_loader.a` (android-arm64, c++_static)
    into the app's native core. Download the bundle and `manifest.json` from the release (`bundle.yml`), check the
    sha256, `dlopen` it, and drive `Arena::tick()` from the game loop. `Arena` has `humans` slots and
    `humanDirs_` for players, and `fullState` for the drawing. Telemetry is `Telemetry::write`.
+2. **The budget follows the machine** (DAN's request, "Choices to review" above). Where it plugs in: `ArenaConfig::fuel`
+   is the per-call fuel budget (0 = `Rules::budgetFuel(snakes)`), the cut-off is `Rules::CUTOFF_FACTOR` times it, and
+   `nanosLeft()` scales with it (the fuel budget stands for the time budget), so a bigger per-device budget lets the
+   time-aware tactics (18 of 19) search deeper with no change to them. To build: measure this device's fuel per ms
+   across its cores at launch and when the snake count changes; set `fuel` so a turn fills the target frame time;
+   save the budget with the game (settings, replay, telemetry already has `fuel_per_call` and `fuel_cutoff`) so a
+   game replays exactly from seed, tactics and budget; heat and battery cap the target. Today's figures to start
+   from: the 19 use 1-25% of the fixed budget on average, so a phone has room; the 400-snake turn takes 2.5 ms
+   with 8 threads on the S25 (0.4 ms of it the engine alone).
+3. Memory (1 MiB) and depth (512) limits: the 19 use no `Vec` (0 KB per snake) and shallow calls; calibrate from
+   telemetry when new entries arrive.
 4. Push this repository and run the workflow once, after DAN's yes. Then the Linux build and the workflow get
    their first real test.
 
 ## Things noticed, not done
 
-- `sbr bench` resets timeouts but not error counts after the warm-up, so its "errors" include warm-up turns.
 - Clang from NDK r30 is newer than MSVC 14.52 expects, so the PC build needs
   `-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH`. It is harmless, but a newer Visual Studio would remove it.
-- The system has no tactic random generator. If a translated tactic uses `Random`, `snake_api.h` needs one (seeded
-  per snake by the engine, so games stay reproducible).
+- There is still no tactic random generator; none of the 19 needs one. A future entry that wants one needs a
+  `sapi` generator seeded per snake by the engine.
+- With many threads, a call's wall time is 1.5-2x its single-thread time (cache sharing), on the PC and the phone.
+  Fuel does not see it; the per-device budget of item 2 should be measured with all cores busy.
+- `tools/tactic_parity.py` runs the Kotlin side single-threaded and takes about 3 minutes per tactic for the three
+  short boards; the 19 alone were run in 5 parallel groups (the strict mode does not depend on timing).

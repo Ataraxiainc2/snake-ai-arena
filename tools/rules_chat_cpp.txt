@@ -1,0 +1,51 @@
+SNAKE BATTLE ROYALE (C++) - RULES
+Write one C++ class that steers a snake. Many snakes share the board; the highest score wins.
+
+CODE
+   #include "snake_api.h"
+   using namespace sapi;
+   class Tactic : public SnakeTactic {
+   public:
+       int decide(const Perception& p) override { ... }   // return one of p.validMoves
+   };
+ - One file, C++20 in a safe subset. One instance per snake per game; its fields may keep state.
+ - The only line before the code is #include "snake_api.h". No std::, no other library, no macros, no strings.
+ - Refused: pointers, C arrays, new/delete, unions, references returned from functions, templates, exceptions,
+   goto, static locals, non-constexpr globals, destructors, long/char/wchar_t/long double. Every loop body in { }.
+ - Your own memory: fields of numbers, bools, plain structs and Vec<T> (growable, bounds-checked).
+ - Integers behave as in Java: overflow wraps, / and % truncate, division by zero is an error.
+
+API (snake_api.h; provided, do not declare it)
+   struct Move { UP = 0; DOWN = 1; LEFT = 2; RIGHT = 3; DX = {0,0,-1,1}; DY = {-1,1,0,0} };   // y grows downwards
+   struct Enemy { int id, score, direction; View<int> body; /* head first */ };
+   class Perception {
+       int width, height; i64 turn; int myId, myScore, myDirection;
+       View<int> myBody;                  // head first; cell = y * width + x
+       View<int> foods; EnemyList enemies;
+       View<i8> bodies;                   // body cells of all snakes (you included)
+       bool selfCollision, selfCollisionWarning, wallCollision, enemyCollision, toroidal;   // what kills you now
+       View<int> validMoves;              // moves that do not reverse into your neck
+       int turnsWithoutFood, starvationTurns;
+       float previousReward;              // +15 ate, -15 died, +1 closer to food, -1.2 farther
+       Scratch marks, queue;              // scratch for searches (queue = width*height+1)
+       int newMark();                     // a value no cell of marks holds yet
+       int foodRivalDistance(int i);      // foods[i]: moves from the nearest rival head
+       i64 fuelLeft(); i64 nanosLeft();   // budget left in this call
+   };
+   View: size(), empty(), [i], contains(v), indexOf(v), range-for. Also abs, min, max, clamp, sqrt, floor, ceil,
+   floorMod, INT_MAX_VALUE, INT_MIN_VALUE. Perception is valid only inside decide(): never keep it in a field.
+
+LIMITS
+ - Fuel: one unit per function call and per loop iteration; a budget of 62,500 units per call with 400 snakes, more
+   with fewer; nanosLeft() reaches 0 when it is spent. Over twice the budget, an error (index out of range,
+   division by zero) or an invalid move = a random move that turn.
+ - Memory: 1 MiB per Tactic. No board-sized arrays: use p.marks and p.queue.
+ - Shorter code ranks higher: rank = best score x (1 - 0.05 x log2(your chars / the shortest file's chars)).
+
+GAME
+ - Board: p.width x p.height cells; never assume a size. Food: +1 score, +1 length.
+ - What kills, by your score: below 100 nothing (the board wraps). From 100 your own body. From 200 the walls. From
+   300 rivals' bodies; a head-on kills everyone there with 300+.
+ - Dying: back to length 1 and score 0. 1500 turns without food = death.
+ - A tail cell that is leaving is safe, except the turn after that snake ate.
+

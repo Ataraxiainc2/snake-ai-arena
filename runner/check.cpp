@@ -1,7 +1,8 @@
 // check: what happens to a tactic file before it plays (the Kotlin arena's Check.kt): the safe-subset checker and the
 // compiler (tools/sbr_build.py builds a bundle of the files), then 216 random positions on two boards in every rule
-// phase and a crowd test (400 snakes on 390 x 180, the 400-snake fuel budget). FAIL: rejected by the checker, any
-// fault or invalid move, a median call out of fuel. Positions come from the same generator as the Kotlin check.
+// phase and a crowd test (400 snakes on 390 x 180, the 400-snake fuel budget). Each call is cut off at twice its
+// budget, as in a game. FAIL: rejected by the checker, any fault or invalid move, a median call cut off. WARNING: the
+// crowd average above the budget. Positions come from the same generator as the Kotlin check.
 #include <algorithm>
 #include <cinttypes>
 #include <cstdio>
@@ -124,11 +125,13 @@ struct Outcome {
     double ms;
 };
 
-Outcome call(const SbrTactic& t, void* inst, const sapi::Perception& p, int64_t fuel) {
-    SbrCall c{fuel, Rules::MEMORY_PER_TACTIC, Rules::MAX_DEPTH, 0};
+Outcome call(const SbrTactic& t, void* inst, sapi::Perception& p, int64_t fuel) {
+    const int64_t cutoff = Rules::CUTOFF_FACTOR * fuel;
+    Access::clock(p, cutoff, fuel, fuel * 1'000'000 / Rules::FUEL_PER_MS);
+    SbrCall c{cutoff, Rules::MEMORY_PER_TACTIC, Rules::MAX_DEPTH, 0};
     int64_t t0 = nanoTime();
     int m = t.decide(inst, &p, &c);
-    return {m, c.fault, fuel - c.fuel, (nanoTime() - t0) / 1e6};
+    return {m, c.fault, cutoff - c.fuel, (nanoTime() - t0) / 1e6};
 }
 
 bool battery(const SbrTactic& t, std::string& line) {
@@ -211,15 +214,15 @@ bool battery(const SbrTactic& t, std::string& line) {
         line += "  FAIL " + (first.empty() ? std::string("invalid moves") : first);
         return false;
     }
-    if (fuel[fuel.size() / 2] >= budget) {
-        line += "  FAIL the median call runs out of fuel";
+    if (fuel[fuel.size() / 2] >= Rules::CUTOFF_FACTOR * budget) {
+        line += "  FAIL the median call is cut off (twice the budget)";
         return false;
     }
-    if (crowdFuel[crowdFuel.size() / 2] >= crowdBudget) {
-        line += "  FAIL the median crowd call runs out of fuel (random moves)";
+    if (crowdFuel[crowdFuel.size() / 2] >= Rules::CUTOFF_FACTOR * crowdBudget) {
+        line += "  FAIL the median crowd call is cut off at twice the budget (random moves)";
         return false;
     }
-    if (crowdAvg > double(crowdBudget) * 0.8) line += "  WARNING: crowd calls close to the fuel budget";
+    if (crowdAvg > double(crowdBudget)) line += "  WARNING: crowd average above the fuel budget";
     if (kb > 256) line += "  WARNING: above 256 KB per snake";
     return true;
 }

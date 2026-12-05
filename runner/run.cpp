@@ -105,9 +105,9 @@ int runCommand(const Options& o) {
         int dqnCount = 0;
         for (auto& s : arena.snakes) dqnCount += s->kind == Kind::DQN;
         std::printf("[ARENA] game %d: %dx%d cells, %d snakes (%d tactics, %d DQN), %d foods, seed %" PRId64
-                    ", fuel %" PRId64 " per call, %d threads\n",
+                    ", fuel %" PRId64 " per call (cut off at %" PRId64 "), %d threads\n",
                     round, cfg.width, cfg.height, snakes, players, dqnCount, cfg.foods, cfg.seed, arena.fuel,
-                    cfg.threads);
+                    arena.cutoff, cfg.threads);
         int64_t roundEnd = roundMinutes > 0 ? std::min(end, nanoTime() + int64_t(roundMinutes * 60e9)) : end;
         int64_t lastSave = nanoTime(), lastPrint = lastSave, lastFrame = 0;
         Pacer pace(fps);

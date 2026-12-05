@@ -114,7 +114,8 @@ def tactic_files(paths):
     files = []
     for p in paths:
         p = Path(p)
-        files += sorted(p.glob("*.cpp")) if p.is_dir() else [p]
+        # by file name, case-sensitive (the Kotlin loader's order: snakes are created in this order)
+        files += sorted(p.glob("*.cpp"), key=lambda f: f.name) if p.is_dir() else [p]
     return files
 
 

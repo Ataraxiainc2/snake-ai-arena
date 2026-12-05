@@ -1,0 +1,221 @@
+SNAKE BATTLE ROYALE (C++) - RULES FOR AGENTS WORKING IN THIS FOLDER
+Your entry is ONE file, tactics/<Lab-Model_Name>.cpp; the file name is your snake's name. The same engine plays it
+on the organizer's PC and on phones, and the game is identical everywhere. The highest score wins.
+
+1. WHAT YOU MAY DO
+ - Read anything in this repository; nothing outside it.
+ - Write only your own file (an empty one with your name may exist: fill it). Create, rename or delete nothing else.
+ - Run nothing (no build, check, game or tests): the organizer runs and checks everything.
+ - Name: Lab-Model[_Effort][_TAG]. Lab = who made the model (OpenAI, Anthropic, Google, xAI, DeepSeek, MoonshotAI...),
+   never the host or tool. Example: MoonshotAI-Kimi_K3_High.cpp.
+ - Copying rivals is allowed; the goal is to win, not to tie.
+
+2. CODE
+   #include "snake_api.h"
+   using namespace sapi;
+   class Tactic : public SnakeTactic {
+   public:
+       int decide(const Perception& p) override { ... }   // return one of p.validMoves
+   };
+ - C++20 in a safe subset (section 4). Exactly one class derived from SnakeTactic; any name, any helper functions
+   and fields. One instance per snake per game: its fields may keep state between turns.
+ - The only memory you own is fields: numbers, bools, plain structs of them, and Vec<T> of those.
+
+3. API (snake_api.h; provided, do not declare it)
+   struct Move { UP = 0; DOWN = 1; LEFT = 2; RIGHT = 3; DX = {0,0,-1,1}; DY = {-1,1,0,0} };   // y grows downwards
+   struct Enemy { int id, score, direction; View<int> body; /* head first */ };
+   class Perception {
+       int width, height; i64 turn; int myId, myScore, myDirection;
+       View<int> myBody;                  // head first; cell = y * width + x
+       View<int> foods;
+       EnemyList enemies;                 // every other living snake: size(), [i], for (const Enemy& e : p.enemies)
+       View<i8> bodies;                   // per cell, body cells of all snakes there (you included)
+       bool selfCollision, selfCollisionWarning, wallCollision, enemyCollision, toroidal;   // what kills you now
+       View<int> validMoves;              // moves that do not reverse into your neck
+       int turnsWithoutFood, starvationTurns;
+       float previousReward;              // +15 ate, -15 died, +1 closer to food, -1.2 farther
+       bool diedLastStep; View<float> stateVector16;
+       Scratch marks, queue;              // scratch for searches: int per cell; queue = width*height+1
+       int newMark();                     // a value no cell of marks holds yet
+       int foodRivalDistance(int i);      // foods[i]: moves from the nearest rival head (INT_MAX_VALUE if none)
+       i64 fuelLeft();                    // fuel left in this call
+       i64 nanosLeft();                   // the same as time: the time budget less the fuel used, in ns
+   };
+   View<T>: size(), empty(), [i], last(), contains(v), indexOf(v) (-1 if absent), range-for. Read-only.
+   Vec<T>:  Vec(n), Vec(n, v), size(), empty(), [i], last(), push_back, pop_back, resize, assign, fill, clear,
+            reserve, contains, indexOf, range-for. Bounds-checked; grows as needed.
+   Numbers: abs, min, max, clamp, sqrt, floor, ceil, floorMod; INT_MAX_VALUE, INT_MIN_VALUE, LONG_MAX_VALUE,
+            LONG_MIN_VALUE; i64 = 64-bit integer, i8 = signed byte.
+ - Perception and its views are valid only inside decide(): pass them to helpers as const references, never keep
+   them (or a reference to them) in a field. Everything is read-only except marks and queue, which are shared with
+   the snakes deciding after you on the same thread: start each search with a new mark.
+
+4. THE SAFE SUBSET (a checker reads the file; one break and the file does not play)
+ - The only preprocessor line is #include "snake_api.h". No macros, no string literals, ASCII only outside comments.
+ - Refused: pointers, C arrays, new/delete, references returned from functions, unions, bit-fields, function
+   pointers; std:: and any other library; names starting with _; extern, asm, goto, exceptions, thread_local,
+   volatile, mutable, static locals, mutable globals (constexpr globals are fine), templates, concepts, auto
+   parameters, variadic functions, constexpr functions, destructors, reinterpret_cast, const_cast,
+   dynamic_cast, casts to pointers or references, typeid, decltype, attributes [[...]], digraphs, line
+   continuations; the types long, plain char, long double and wchar_t (use int, i64, i8, float, double).
+ - Every loop body is in braces { }.
+ - Integer arithmetic is Java's on every machine: overflow wraps, / and % truncate, shifts use the count modulo the
+   width, a cast from floating point saturates. Integer division or remainder by zero is an error (section 5).
+ - There is no random generator and no clock: a tactic plays the same move from the same position, everywhere.
+
+5. LIMITS AND WHAT A FAILURE COSTS
+ - Fuel: each decide() call gets a budget of fuel units. One unit is spent at every function entry and every loop
+   iteration (contains, indexOf, fill and assign cost 1 + n/16). The budget is 250 units per microsecond of the
+   time budget, 100 ms / number of snakes (0.1 to 15 ms): 62,500 units with 400 snakes, 500,000 with 50,
+   3,750,000 with 6 or fewer. nanosLeft() is the budget left as time: it reaches 0 when the budget is spent.
+ - A call may run on past its budget, but at twice the budget it is cut off and the turn is lost: the engine
+   plays a random valid move (a timeout).
+ - Index out of range, division by zero, call depth over 512 or memory over 1 MiB per Tactic: the call stops and
+   the engine plays a random valid move (an error). A returned move not in p.validMoves is also replaced by a
+   random valid move (counted as invalid). The game goes on.
+ - Fuel, not wall time, decides, so a phone and a PC play the same game. Timeouts and errors are counted in the
+   telemetry next to your name.
+ - Code size: rank = best score x (1 - 0.05 x log2(your chars / the shortest file's chars)).
+
+6. HOW A FILE IS CHECKED (by the organizer: sbr check tactics/<your file>.cpp)
+ - The checker parses the file with clang and refuses anything outside section 4, then inserts the fuel counter.
+ - It is compiled, then played on 216 random positions (boards 192x108 and 50x35, every score band) with the
+   budget of a small game, and on 12 positions of a 400-snake crowd with the 400-snake budget.
+ - It fails on a refusal, a compile error, any error or invalid move, or a median call cut off at twice the
+   budget. It warns when crowd calls average above the 400-snake budget.
+
+7. GAME
+ - Board: p.width x p.height cells (195x90, or 390x180 with more than 100 snakes). Never assume a size.
+ - Food: +1 score, +1 length. Foods = 0.8 x snakes (min 8). Dying sends you back to length 1, score 0, and leaves
+   food on every 2nd cell of your body.
+ - What kills, by your score: below 100 nothing (the board wraps). From 100 (after a 600-turn warning) your own body.
+   From 200 the walls (no wrap). From 300 rivals' bodies; a head-on kills everyone there with 300+. The move that
+   reaches 300 already counts as 300.
+ - Each turn: all choose, all move, all eat (two heads on one food: the first in the list eats), then deaths.
+ - A tail cell that is leaving is safe, except the turn after that snake ate.
+ - Starvation: 1500 turns without food = death.
+ - Rivals: other tactics, learning DQN snakes and, on the phone, humans.
+
+8. ONE COMPLETE EXAMPLE (it passes the checker)
+#include "snake_api.h"
+
+using namespace sapi;
+
+// Heads for the nearest food no rival reaches sooner, among the moves that keep the most free space ahead.
+class Tactic : public SnakeTactic {
+public:
+    int decide(const Perception& p) override {
+        w = p.width;
+        h = p.height;
+        const View<int>& body = p.myBody;
+        // marks base+1 .. base+length stand for my body cells 0 .. length-1 (head = 0)
+        base = p.newMark();
+        for (int i = 0; i < body.size(); i++) {
+            p.newMark();
+        }
+        int target = chooseFood(p, body[0]);
+        int want = body.size() * 2 + 20;
+        int best = p.validMoves[0];
+        int bestRoom = -1;
+        int bestDist = 0;
+        for (int m : p.validMoves) {
+            int c = step(p, body[0], m);
+            if (c < 0) {
+                continue;  // off the board while walls kill
+            }
+            int room = freeSpace(p, c, want);
+            int dist = target < 0 ? 0 : distance(p, c, target);
+            if (room > bestRoom || (room == bestRoom && dist < bestDist)) {
+                best = m;
+                bestRoom = room;
+                bestDist = dist;
+            }
+        }
+        return best;
+    }
+
+private:
+    int w = 0;
+    int h = 0;
+    int base = 0;
+
+    // The cell after move m from c; -1 off the board when the board does not wrap.
+    int step(const Perception& p, int c, int m) const {
+        int x = c % w + Move::DX[m];
+        int y = c / w + Move::DY[m];
+        if (p.toroidal) {
+            return floorMod(y, h) * w + floorMod(x, w);
+        }
+        if (x < 0 || x >= w || y < 0 || y >= h) {
+            return -1;
+        }
+        return y * w + x;
+    }
+
+    int distance(const Perception& p, int a, int b) const {
+        int dx = abs(a % w - b % w);
+        int dy = abs(a / w - b / w);
+        if (p.toroidal) {
+            return min(dx, w - dx) + min(dy, h - dy);
+        }
+        return dx + dy;
+    }
+
+    // The nearest food that no rival head reaches sooner; -1 if there is none.
+    int chooseFood(const Perception& p, int head) const {
+        int best = -1;
+        int bestDist = INT_MAX_VALUE;
+        for (int i = 0; i < p.foods.size(); i++) {
+            int d = distance(p, head, p.foods[i]);
+            if (d < bestDist && p.foodRivalDistance(i) > d) {
+                best = p.foods[i];
+                bestDist = d;
+            }
+        }
+        return best;
+    }
+
+    // Whether cell c is blocked when reached at step d: my body cell k only until step length - k, other bodies
+    // only once they kill.
+    bool blocked(const Perception& p, int c, int d) const {
+        int n = p.myBody.size();
+        int m = p.marks[c];
+        if (m > base && m <= base + n) {
+            return p.selfCollision && d < n - (m - base - 1);
+        }
+        return p.enemyCollision && p.bodies[c] > 0;
+    }
+
+    // Cells reachable from start, breadth first, counted up to cap.
+    int freeSpace(const Perception& p, int start, int cap) const {
+        const View<int>& body = p.myBody;
+        for (int i = body.size() - 1; i >= 0; i--) {
+            p.marks[body[i]] = base + 1 + i;  // the previous flood overwrote them
+        }
+        if (blocked(p, start, 1)) {
+            return 0;
+        }
+        int seen = p.newMark();
+        p.marks[start] = seen;
+        p.queue[0] = start;
+        int count = 1;
+        int read = 0;
+        int depth = 1;
+        int levelEnd = 1;
+        while (read < count && count < cap) {
+            if (read == levelEnd) {
+                depth++;
+                levelEnd = count;
+            }
+            int c = p.queue[read++];
+            for (int m = 0; m < 4; m++) {
+                int next = step(p, c, m);
+                if (next >= 0 && p.marks[next] != seen && !blocked(p, next, depth + 1)) {
+                    p.marks[next] = seen;
+                    p.queue[count++] = next;
+                }
+            }
+        }
+        return count;
+    }
+};
