@@ -1,0 +1,79 @@
+// What the game keeps in its save folder (the console's save folder, which EmuGaMind takes to Google Drive): the
+// setup of the next match, the human players' history by name (players.json, the layout the Kotlin game wrote, so
+// old records carry over) and the last matches with their budget (games.json).
+#pragma once
+
+#include <array>
+#include <string>
+#include <vector>
+
+#include "json.h"
+
+namespace game {
+
+struct Settings {
+    enum Board { AUTO, SMALL, MEDIUM, LARGE, GIANT, BOARDS };
+    enum Food { SCARCE, NORMAL, PLENTY, FOODS };
+    int humans = 1;          // 0 = watch only
+    int snakes = 0;          // 0 = auto: the tactics, the players and 3 learners (at least 10)
+    int board = AUTO;
+    bool dqnOnly = false;
+    int turnsPerSecond = 15;
+    int food = NORMAL;
+    bool showRanking = false;
+    bool lockedBudget = false;     // the rules' fuel on every device, for tournaments
+    long long lockedFuel = 0;      // a tournament's own fuel per call (only from the file); 0 = the rules'
+    std::array<std::string, 4> names;
+
+    static const std::vector<int> SNAKE_CHOICES, SPEED_CHOICES;
+    static constexpr int MAX_NAME = 16;
+    static void boardSize(int board, int& w, int& h);
+    static double foodPerSnake(int food);
+
+    static Settings load(const std::string& file);
+    bool save(const std::string& file) const;
+    // Player i's name: the one typed, or "You" / "Player N".
+    std::string nameOf(int i) const;
+};
+
+struct Player {
+    std::string name;
+    long long best = 0, foods = 0;
+    std::string bestDay;
+    int bestPlace = 0, games = 0, episodes = 0;
+};
+
+class Players {
+public:
+    explicit Players(std::string file);
+    const Player* best() const;
+    Player of(const std::string& name) const;
+    void startGame(const std::vector<std::string>& names);
+    void update(const std::string& name, long long score, int place, long long foods, bool episodeEnded);
+    bool save() const;
+
+private:
+    std::string file_;
+    std::vector<Player> players_;
+    Player& slot(const std::string& name);
+};
+
+// The last matches, newest first (at most KEEP).
+class History {
+public:
+    explicit History(std::string file);
+    void add(const Json& match);
+    const std::vector<Json>& matches() const { return matches_; }
+    bool save() const;
+    static constexpr int KEEP = 30;
+
+private:
+    std::string file_;
+    std::vector<Json> matches_;
+};
+
+// Today as yyyy-mm-dd and now as yyyy-mm-dd HH:MM:SS (local time).
+std::string today();
+std::string localTime();
+
+}  // namespace game

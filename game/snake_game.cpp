@@ -1,0 +1,749 @@
+// Snake Battle Royale on ISSAGAMDROID: the game module a ROM carries (gamdroid.h). Every screen is drawn here and
+// played with the pad (or a finger): the setup, the name keyboard, the match with its messages, the standings in
+// the game menu (Start) and the final report. The match itself is match.h; the tactics bundle comes from updates.h.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "canvas.h"
+#include "gamdroid.h"
+#include "match.h"
+#include "records.h"
+#include "text.h"
+#include "updates.h"
+
+namespace game {
+
+namespace {
+
+constexpr int W = 1560, H = 720;  // 13:6, the phones' screen; cells of 4/6/8/12 px fill it on every board
+constexpr int FPS = 30;
+constexpr int64_t GAP_NS = 400'000'000;  // longer between two frames: the console was paused
+constexpr int REPEAT_START = 12, REPEAT_EVERY = 4;
+constexpr int STICK = 16000;
+
+constexpr uint32_t BG = 0x0E1216, PANEL = 0x000000, WHITE = 0xFFFFFF, DIM = 0x90A4AE, ACCENT = 0x00C846,
+                   GOLD = 0xFFD54F, RED = 0xFF5252, SELECT = 0x1E3A2A, BUDGET_COLOR = 0xB0BEC5;
+
+enum Screen { SETUP, KEYBOARD, MATCH, MENU, FINAL };
+
+enum Row { PLAYERS, SNAKES, BOARD, RIVALS, SPEED, FOOD, BUDGET, RANKING, NAMES, PLAY, ROWS };
+
+// Buttons pressed this frame (edges) with auto-repeat on the directions; the stick counts as the d-pad.
+struct Pads {
+    uint32_t held[GAMDROID_PADS] = {}, pressed[GAMDROID_PADS] = {};
+    int repeat[GAMDROID_PADS][4] = {};
+    bool touch = false, tap = false;
+    int tx = 0, ty = 0;
+
+    static uint32_t withStick(const gd_input& in, int p) {
+        uint32_t b = in.buttons[p];
+        if (in.stick_x[p] < -STICK) b |= GD_LEFT;
+        if (in.stick_x[p] > STICK) b |= GD_RIGHT;
+        if (in.stick_y[p] < -STICK) b |= GD_UP;
+        if (in.stick_y[p] > STICK) b |= GD_DOWN;
+        return b;
+    }
+
+    void read(const gd_input& in) {
+        static constexpr uint32_t DIRS[4] = {GD_UP, GD_DOWN, GD_LEFT, GD_RIGHT};
+        for (int p = 0; p < GAMDROID_PADS; p++) {
+            uint32_t now = withStick(in, p);
+            pressed[p] = now & ~held[p];
+            for (int d = 0; d < 4; d++) {
+                if (now & DIRS[d]) {
+                    int r = ++repeat[p][d];
+                    if (r > REPEAT_START && (r - REPEAT_START) % REPEAT_EVERY == 0) pressed[p] |= DIRS[d];
+                } else {
+                    repeat[p][d] = 0;
+                }
+            }
+            held[p] = now;
+        }
+        tap = in.touch && !touch;
+        touch = in.touch != 0;
+        tx = in.touch_x;
+        ty = in.touch_y;
+    }
+
+    // Every pad's presses together: any player can drive the menus.
+    uint32_t any() const {
+        uint32_t b = 0;
+        for (auto p : pressed) b |= p;
+        return b;
+    }
+};
+
+int64_t steadyNs() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+void panel(Canvas& c, int x, int y, int w, int h, int alpha = 200) {
+    c.blend(x, y, w, h, PANEL, alpha);
+    c.frame(x, y, w, h, 2, 0x37474F);
+}
+
+// The name keyboard: KEY_ROWS rows of KEY_COLS characters, then a row of three wide keys (space, delete, done).
+const char* const KEYS[] = {"ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "abcdefghijklm", "nopqrstuvwxyz",
+                            "0123456789.-_'", "ÁÉÍÓÚÜÑÇÃÕáéíó", "úüñçãõâêôà¡¿"};
+constexpr int KEY_ROWS = 7, KEY_COLS = 14, KEY_W = 74, KEY_H = 52;
+const char* const DELETE = "⌫";
+const char* const DONE = "OK";
+
+struct Game {
+    const gd_host* host;
+    std::string saveDir;
+    Settings settings;
+    std::unique_ptr<Updates> updates;
+    std::unique_ptr<Match> match;
+    Pads pads;
+    Screen screen = SETUP;
+    int row = PLAY, namePlayer = 0;
+    int kbRow = 0, kbCol = 0, kbPlayer = 0;
+    std::string kbText;
+    int menuScroll = 0, menuButton = 0;
+    int finalScroll = 0;
+    std::vector<std::pair<std::string, uint32_t>> report;
+    int64_t lastFrame = 0;
+    std::string lastMatch;  // one line about the last match, for the setup
+    std::string bestPlayer;
+
+    explicit Game(const gd_host* h) : host(h), saveDir(h->save_dir) {
+        setLang(h->lang ? h->lang : "en");
+        settings = Settings::load(saveDir + "/settings.json");
+        updates = std::make_unique<Updates>(h);
+        readHistory();
+    }
+
+    ~Game() { endMatch(false); }
+
+    void readHistory() {
+        Players players(saveDir + "/players.json");
+        bestPlayer.clear();
+        if (const Player* p = players.best())
+            bestPlayer = fmt(tr("Mejor jugador humano: %1 · %2 puntos (%3)", "Best human player: %1 · %2 points (%3)",
+                                "Melhor jogador humano: %1 · %2 pontos (%3)"),
+                             {p->name, num(p->best), p->bestDay});
+        History h(saveDir + "/games.json");
+        lastMatch.clear();
+        if (h.matches().empty()) return;
+        const Json& m = h.matches().front();
+        lastMatch = fmt(tr("Última partida: %1 · %2 serpientes · %3 turnos · %4", "Last match: %1 · %2 snakes · %3 turns · %4",
+                           "Última partida: %1 · %2 cobras · %3 turnos · %4"),
+                        {m.str("date"), num((long long)m.num("snakes")), num((long long)m.num("turns")), m["budget"].str("text")});
+    }
+
+    // ---- setup ----
+
+    std::string value(int r) const {
+        const Settings& s = settings;
+        switch (r) {
+            case PLAYERS:
+                return s.humans == 0 ? tr("ninguno (solo mirar)", "none (watch)", "nenhum (só assistir)") : std::to_string(s.humans);
+            case SNAKES: return s.snakes == 0 ? tr("automático", "auto", "automático") : std::to_string(s.snakes);
+            case BOARD: {
+                if (s.board == Settings::AUTO) return tr("automático", "auto", "automático");
+                static const char* const NAMES[3][4] = {{"pequeño", "mediano", "grande", "enorme"},
+                                                        {"small", "medium", "large", "huge"},
+                                                        {"pequeno", "médio", "grande", "enorme"}};
+                int w, h;
+                Settings::boardSize(s.board, w, h);
+                return std::string(NAMES[int(lang())][s.board - 1]) + " (" + std::to_string(w) + "×" + std::to_string(h) + ")";
+            }
+            case RIVALS:
+                return s.dqnOnly ? tr("solo serpientes DQN", "only DQN snakes", "só cobras DQN")
+                                 : tr("modelos de IA y DQN", "AI models and DQN", "modelos de IA e DQN");
+            case SPEED: return fmt(tr("%1 turnos/s", "%1 turns/s", "%1 turnos/s"), {std::to_string(s.turnsPerSecond)});
+            case FOOD:
+                return s.food == Settings::SCARCE   ? tr("escasa", "scarce", "escassa")
+                       : s.food == Settings::PLENTY ? tr("abundante", "plenty", "abundante")
+                                                    : tr("normal", "normal", "normal");
+            case BUDGET:
+                return s.lockedBudget ? tr("fijo (torneos)", "fixed (tournaments)", "fixo (torneios)")
+                                      : tr("medido en este equipo", "measured on this device", "medido neste aparelho");
+            case RANKING: return s.showRanking ? tr("sí", "yes", "sim") : tr("no", "no", "não");
+            case NAMES:
+                if (s.humans == 0) return "—";
+                return fmt(tr("Jugador %1: %2", "Player %1: %2", "Jogador %1: %2"), {std::to_string(namePlayer + 1), s.nameOf(namePlayer)});
+            default: return "";
+        }
+    }
+
+    static const char* label(int r) {
+        switch (r) {
+            case PLAYERS: return tr("Jugadores", "Players", "Jogadores");
+            case SNAKES: return tr("Serpientes", "Snakes", "Cobras");
+            case BOARD: return tr("Tablero", "Board", "Tabuleiro");
+            case RIVALS: return tr("Rivales", "Rivals", "Rivais");
+            case SPEED: return tr("Velocidad", "Speed", "Velocidade");
+            case FOOD: return tr("Comida", "Food", "Comida");
+            case BUDGET: return tr("Tiempo de pensar", "Thinking budget", "Tempo de pensar");
+            case RANKING: return tr("Posiciones en juego", "Standings in game", "Posições no jogo");
+            case NAMES: return tr("Nombres", "Names", "Nomes");
+            default: return "";
+        }
+    }
+
+    static int cycle(int v, const std::vector<int>& choices, int d) {
+        auto it = std::find(choices.begin(), choices.end(), v);
+        int i = it == choices.end() ? 0 : int(it - choices.begin());
+        int n = int(choices.size());
+        return choices[size_t((i + d + n) % n)];
+    }
+
+    void change(int r, int d) {
+        Settings& s = settings;
+        switch (r) {
+            case PLAYERS:
+                s.humans = (s.humans + d + 5) % 5;
+                namePlayer = std::min(namePlayer, std::max(0, s.humans - 1));
+                break;
+            case SNAKES: s.snakes = cycle(s.snakes, Settings::SNAKE_CHOICES, d); break;
+            case BOARD: s.board = (s.board + d + Settings::BOARDS) % Settings::BOARDS; break;
+            case RIVALS: s.dqnOnly = !s.dqnOnly; break;
+            case SPEED: s.turnsPerSecond = cycle(s.turnsPerSecond, Settings::SPEED_CHOICES, d); break;
+            case FOOD: s.food = (s.food + d + Settings::FOODS) % Settings::FOODS; break;
+            case BUDGET: s.lockedBudget = !s.lockedBudget; break;
+            case RANKING: s.showRanking = !s.showRanking; break;
+            case NAMES:
+                if (s.humans > 0) namePlayer = (namePlayer + d + s.humans) % s.humans;
+                break;
+            default: break;
+        }
+    }
+
+    void activate(int r) {
+        if (r == PLAY) {
+            startMatch();
+        } else if (r == NAMES) {
+            if (settings.humans == 0) return;
+            kbPlayer = namePlayer;
+            kbText = settings.names[size_t(kbPlayer)];
+            kbRow = kbCol = 0;
+            screen = KEYBOARD;
+        } else {
+            change(r, 1);
+        }
+    }
+
+    static int rowY(int r) { return 96 + r * 44; }
+
+    void setupInput() {
+        uint32_t b = pads.any();
+        if (b & GD_UP) row = (row + ROWS - 1) % ROWS;
+        if (b & GD_DOWN) row = (row + 1) % ROWS;
+        if (b & GD_LEFT) change(row, -1);
+        if (b & GD_RIGHT) change(row, 1);
+        if (b & GD_A) activate(row);
+        else if (b & GD_START) startMatch();
+        if (!pads.tap || screen != SETUP) return;
+        for (int r = 0; r < ROWS; r++) {
+            if (pads.ty < rowY(r) - 4 || pads.ty >= rowY(r) + 40) continue;
+            if (r == PLAY) {
+                startMatch();
+            } else if (row != r) {
+                row = r;
+            } else if (r == NAMES && pads.tx >= 1240) {
+                activate(r);
+            } else {
+                change(r, pads.tx < 1000 ? -1 : 1);
+            }
+            return;
+        }
+    }
+
+    void drawSetup(Canvas& c) {
+        c.clear(BG);
+        c.text(W / 2, 18, "Snake Battle Royale", ACCENT, Size::TITLE, Align::CENTER);
+        for (int r = 0; r < ROWS; r++) {
+            int y = rowY(r);
+            bool sel = r == row;
+            if (sel) c.fill(300, y - 4, 960, 40, SELECT);
+            if (r == PLAY) {
+                c.text(W / 2, y, std::string("▶ ") + tr("Jugar", "Play", "Jogar"), sel ? GOLD : WHITE, Size::LARGE, Align::CENTER);
+                continue;
+            }
+            c.text(640, y, label(r), sel ? WHITE : DIM, Size::LARGE, Align::RIGHT);
+            bool off = r == NAMES && settings.humans == 0;
+            std::string v = sel && !off ? "‹ " + value(r) + " ›" : value(r);
+            c.text(680, y, v, off ? DIM : sel ? GOLD : WHITE, Size::LARGE);
+            if (sel && r == NAMES && !off) c.text(1250, y + 4, tr("A: escribir", "A: type", "A: escrever"), DIM, Size::TEXT);
+        }
+        int y = 548;
+        c.text(W / 2, y, tr("Tácticas: ", "Tactics: ", "Táticas: ") + updates->status(), DIM, Size::TEXT, Align::CENTER);
+        y += 28;
+        if (!bestPlayer.empty()) c.text(W / 2, y, bestPlayer, GOLD, Size::TEXT, Align::CENTER);
+        y += 28;
+        if (!lastMatch.empty()) c.text(W / 2, y, clip(lastMatch, 180), DIM, Size::SMALL, Align::CENTER);
+        c.text(W / 2, H - 30,
+               tr("↑↓ elegir · ←→ cambiar · A: aceptar · Start: jugar", "↑↓ choose · ←→ change · A: accept · Start: play",
+                  "↑↓ escolher · ←→ mudar · A: aceitar · Start: jogar"),
+               DIM, Size::TEXT, Align::CENTER);
+    }
+
+    // ---- name keyboard ----
+
+    static int keyX(int col) { return (W - KEY_COLS * KEY_W) / 2 + col * KEY_W; }
+    static int keyY(int r) { return 170 + r * KEY_H; }
+
+    // The key at a row and column; the last row's three keys span 5, 5 and 4 columns.
+    static std::string keyAt(int r, int col) {
+        if (r == KEY_ROWS) return col < 5 ? " " : col < 10 ? DELETE : DONE;
+        std::string keys = KEYS[r];
+        size_t i = 0;
+        for (int k = 0; i < keys.size(); k++) {
+            size_t start = i;
+            nextChar(keys, i);
+            if (k == col) return keys.substr(start, i - start);
+        }
+        return "";
+    }
+
+    void press(const std::string& k) {
+        if (k == DONE) {
+            settings.names[size_t(kbPlayer)] = kbText;
+            settings.save(saveDir + "/settings.json");
+            screen = SETUP;
+        } else if (k == DELETE) {
+            size_t i = kbText.size();
+            while (i > 0 && (static_cast<unsigned char>(kbText[i - 1]) & 0xC0) == 0x80) i--;  // UTF-8 continuation bytes
+            if (i > 0) kbText.erase(i - 1);
+        } else if (!k.empty() && Canvas::length(kbText) < Settings::MAX_NAME) {
+            kbText += k;
+        }
+    }
+
+    void keyboardInput() {
+        uint32_t b = pads.any();
+        if (b & GD_UP) kbRow = (kbRow + KEY_ROWS) % (KEY_ROWS + 1);
+        if (b & GD_DOWN) kbRow = (kbRow + 1) % (KEY_ROWS + 1);
+        if (b & GD_LEFT) kbCol = (kbCol + KEY_COLS - 1) % KEY_COLS;
+        if (b & GD_RIGHT) kbCol = (kbCol + 1) % KEY_COLS;
+        if (b & GD_A) press(keyAt(kbRow, kbCol));
+        if (b & (GD_B | GD_X)) press(DELETE);
+        if (b & GD_Y) press(" ");
+        if (b & GD_START) press(DONE);
+        if (!pads.tap) return;
+        for (int r = 0; r <= KEY_ROWS; r++)
+            for (int col = 0; col < KEY_COLS; col++)
+                if (pads.tx >= keyX(col) && pads.tx < keyX(col) + KEY_W && pads.ty >= keyY(r) && pads.ty < keyY(r) + KEY_H) {
+                    kbRow = r;
+                    kbCol = col;
+                    press(keyAt(r, col));
+                    return;
+                }
+    }
+
+    void drawKeyboard(Canvas& c) {
+        c.clear(BG);
+        c.text(W / 2, 24, fmt(tr("Nombre del jugador %1", "Player %1's name", "Nome do jogador %1"), {std::to_string(kbPlayer + 1)}),
+               DIM, Size::LARGE, Align::CENTER);
+        c.fill(W / 2 - 300, 76, 600, 60, 0x1C252C);
+        c.text(W / 2, 86, kbText + "_", WHITE, Size::TITLE, Align::CENTER);
+        for (int r = 0; r < KEY_ROWS; r++) {
+            for (int col = 0; col < KEY_COLS; col++) {
+                std::string k = keyAt(r, col);
+                if (k.empty()) continue;
+                bool sel = r == kbRow && col == kbCol;
+                c.fill(keyX(col) + 3, keyY(r) + 3, KEY_W - 6, KEY_H - 6, sel ? ACCENT : 0x26323A);
+                c.text(keyX(col) + KEY_W / 2, keyY(r) + 12, k, WHITE, Size::LARGE, Align::CENTER);
+            }
+        }
+        const int starts[3] = {0, 5, 10}, spans[3] = {5, 5, 4};
+        const std::string names[3] = {tr("espacio", "space", "espaço"), DELETE, tr("listo", "done", "pronto")};
+        for (int i = 0; i < 3; i++) {
+            bool sel = kbRow == KEY_ROWS && keyAt(KEY_ROWS, kbCol) == keyAt(KEY_ROWS, starts[i]);
+            int x = keyX(starts[i]), y = keyY(KEY_ROWS);
+            c.fill(x + 3, y + 3, spans[i] * KEY_W - 6, KEY_H - 6, sel ? ACCENT : 0x26323A);
+            c.text(x + spans[i] * KEY_W / 2, y + 12, names[i], WHITE, Size::LARGE, Align::CENTER);
+        }
+        c.text(W / 2, H - 30,
+               tr("A: escribir · B: borrar · Y: espacio · Start: listo", "A: type · B: delete · Y: space · Start: done",
+                  "A: escrever · B: apagar · Y: espaço · Start: pronto"),
+               DIM, Size::TEXT, Align::CENTER);
+    }
+
+    // ---- match ----
+
+    void startMatch() {
+        settings.save(saveDir + "/settings.json");
+        match = std::make_unique<Match>(host, settings, updates->current(), saveDir);
+        screen = MATCH;
+    }
+
+    void endMatch(bool showReport) {
+        if (!match) return;
+        Json r = match->finish();
+        if (showReport) buildReport(r, *match);
+        match.reset();
+        readHistory();
+        screen = showReport ? FINAL : SETUP;
+        finalScroll = 0;
+    }
+
+    static void geometry(const Snapshot& s, int& cs, int& ox, int& oy) {
+        cs = std::max(1, std::min(W / s.width, H / s.height));
+        ox = (W - s.width * cs) / 2;
+        oy = (H - s.height * cs) / 2;
+    }
+
+    void matchInput() {
+        Match& m = *match;
+        uint32_t b = pads.any();
+        if (m.state() == Match::State::FAILED) {
+            if (b & (GD_A | GD_B | GD_START)) endMatch(false);
+            return;
+        }
+        if (m.state() != Match::State::PLAYING) return;
+        // each pad steers its player's snake
+        for (int p = 0; p < m.humans() && p < GAMDROID_PADS; p++) {
+            uint32_t h = pads.held[p];
+            if (h & GD_UP) m.steer(p, 0);
+            else if (h & GD_DOWN) m.steer(p, 1);
+            else if (h & GD_LEFT) m.steer(p, 2);
+            else if (h & GD_RIGHT) m.steer(p, 3);
+        }
+        auto snap = m.snapshot();
+        // a finger steers the first player: toward where it touches
+        if (pads.touch && snap && !snap->humans.empty() && snap->humans[0].head >= 0 && !m.episodeEnded()) {
+            int cs, ox, oy;
+            geometry(*snap, cs, ox, oy);
+            int hx = ox + (snap->humans[0].head % snap->width) * cs + cs / 2;
+            int hy = oy + (snap->humans[0].head / snap->width) * cs + cs / 2;
+            int dx = pads.tx - hx, dy = pads.ty - hy;
+            if (std::abs(dx) > 2 * cs || std::abs(dy) > 2 * cs)
+                m.steer(0, std::abs(dx) > std::abs(dy) ? (dx < 0 ? 2 : 3) : (dy < 0 ? 0 : 1));
+        }
+        bool menuTap = pads.tap && pads.tx > W - 90 && pads.ty < 90;
+        if (m.episodeEnded() && ((b & GD_A) || (pads.tap && !menuTap))) m.goOn();
+        if ((b & GD_START) || menuTap) {
+            screen = MENU;
+            menuScroll = 0;
+            menuButton = 0;
+        }
+    }
+
+    static void drawBoard(Canvas& c, const Snapshot& s) {
+        c.clear(0x000000);
+        int cs, ox, oy;
+        geometry(s, cs, ox, oy);
+        for (int y = 0; y < s.height; y++) {
+            const uint32_t* cells = s.cells.data() + size_t(y) * size_t(s.width);
+            for (int x = 0; x < s.width; x++)
+                if (cells[x]) c.fill(ox + x * cs, oy + y * cs, cs, cs, cells[x]);
+        }
+    }
+
+    void drawMatch(Canvas& c) {
+        Match& m = *match;
+        if (m.state() == Match::State::FAILED) {
+            c.clear(BG);
+            c.text(W / 2, H / 2 - 40, tr("La partida no pudo empezar", "The match could not start", "A partida não pôde começar"), RED,
+                   Size::LARGE, Align::CENTER);
+            c.text(W / 2, H / 2 + 10, tr("A: volver", "A: back", "A: voltar"), DIM, Size::TEXT, Align::CENTER);
+            return;
+        }
+        auto snap = m.snapshot();
+        if (m.state() == Match::State::PREPARING || !snap) {
+            c.clear(BG);
+            c.text(W / 2, H / 2 - 60, "Snake Battle Royale", ACCENT, Size::TITLE, Align::CENTER);
+            c.text(W / 2, H / 2 + 10, m.preparing(), WHITE, Size::LARGE, Align::CENTER);
+            return;
+        }
+        const Snapshot& s = *snap;
+        drawBoard(c, s);
+        int cs, ox, oy;
+        geometry(s, cs, ox, oy);
+        bool hold = m.holdFrames() > 0;
+        // while the board holds, a ring and a name show where each player's snake is
+        for (auto& h : s.humans) {
+            if (h.head < 0 || !hold) continue;
+            int x = ox + (h.head % s.width) * cs + cs / 2, y = oy + (h.head / s.width) * cs + cs / 2;
+            int r = std::max(18, cs * 4);
+            c.frame(x - r, y - r, 2 * r, 2 * r, 3, h.color);
+            c.text(x, std::max(0, y - r - 30), h.name, h.color, Size::TEXT, Align::CENTER);
+        }
+        // messages at the top centre
+        int y = 6;
+        const int textWidth = 1100;
+        for (auto& msg : m.messages()) {
+            int chars = std::max(1, textWidth / Canvas::charWidth(Size::TEXT));
+            int lines = (Canvas::length(msg.text) + chars - 1) / chars;
+            int height = std::max(1, lines) * Canvas::lineHeight(Size::TEXT) + 6;
+            c.blend(W / 2 - textWidth / 2 - 10, y, textWidth + 20, height, PANEL, 150);
+            c.paragraph(W / 2 - textWidth / 2, y + 3, textWidth, msg.text, msg.color, Size::TEXT, Align::CENTER);
+            y += height + 2;
+        }
+        // the players' points, bottom left
+        int py = H - 8 - int(s.humans.size()) * 30;
+        for (auto& h : s.humans) {
+            std::string t = h.name + ": " + std::to_string(h.score);
+            if (h.episodeBest > h.score)
+                t += fmt(tr(" (mejor del episodio %1)", " (episode best %1)", " (melhor do episódio %1)"), {std::to_string(h.episodeBest)});
+            c.blend(4, py - 2, Canvas::textWidth(t, Size::LARGE) + 12, 30, PANEL, 140);
+            c.text(10, py, t, h.color, Size::LARGE);
+            py += 30;
+        }
+        // bottom right: how the device keeps up
+        std::string hud = fmt(tr("turno %1 · episodio %2 · %3 serpientes · %4 turnos/s · turno %5 ms · %6",
+                                 "turn %1 · episode %2 · %3 snakes · %4 turns/s · turn %5 ms · %6",
+                                 "turno %1 · episódio %2 · %3 cobras · %4 turnos/s · turno %5 ms · %6"),
+                              {num(s.turn), std::to_string(s.episode), std::to_string(s.snakes), fixed(s.turnsPerSecond, 1),
+                               fixed(s.tickMs, 1), s.budget});
+        int hw = Canvas::textWidth(hud, Size::SMALL);
+        c.blend(W - hw - 14, H - 22, hw + 12, 20, PANEL, 140);
+        c.text(W - 8, H - 20, hud, DIM, Size::SMALL, Align::RIGHT);
+        for (int i = 0; i < 3; i++) c.fill(W - 56, 18 + i * 10, 32, 4, DIM);  // the game menu, for a finger
+        if (m.settings().showRanking && !s.standings.empty()) drawRanking(c, s);
+        if (m.countdown() && hold) {
+            int n = (m.holdFrames() + FPS - 1) / FPS;
+            c.text(W / 2, H / 2 - 90, std::to_string(std::max(1, n)), WHITE, Size::DIGITS, Align::CENTER);
+        }
+        if (m.episodeEnded()) drawEpisodeEnd(c, s, m.episodeWaitLeftMs());
+    }
+
+    static sbr::Standings::Labels labels() {
+        sbr::Standings::Labels l;
+        if (lang() == Lang::ES) {
+            l.now = "ahora";
+            l.best = "mejor";
+            l.self = "cuerpo";
+            l.wall = "pared";
+            l.hunger = "hambre";
+            l.average = "prom";
+            l.foods = "comida";
+            l.game = "part";
+            l.killer = "la mata";
+        } else if (lang() == Lang::PT) {
+            l.now = "agora";
+            l.best = "melhor";
+            l.self = "corpo";
+            l.wall = "parede";
+            l.hunger = "fome";
+            l.average = "méd";
+            l.foods = "comida";
+            l.game = "part";
+            l.killer = "quem mata";
+        }
+        return l;
+    }
+
+    static void drawRanking(Canvas& c, const Snapshot& s) {
+        int rows = std::min<int>(10, int(s.standings.size()));
+        int lh = Canvas::lineHeight(Size::SMALL);
+        std::string head = sbr::Standings::header(labels());
+        int w = Canvas::textWidth(head, Size::SMALL) + 16;
+        int x = W - w - 6, y = 60;
+        c.blend(x, y, w, (rows + 1) * lh + 10, PANEL, 160);
+        c.text(x + 8, y + 4, head, DIM, Size::SMALL, Align::LEFT, 255, false);
+        for (int i = 0; i < rows; i++) {
+            auto& r = s.standings[size_t(i)];
+            c.text(x + 8, y + 4 + (i + 1) * lh, sbr::Standings::line(r), s.colors[size_t(r.snake)], Size::SMALL, Align::LEFT, 255, false);
+        }
+    }
+
+    static void drawEpisodeEnd(Canvas& c, const Snapshot& s, int64_t leftMs) {
+        int w = 960, h = 400, x = (W - w) / 2, y = (H - h) / 2;
+        panel(c, x, y, w, h, 215);
+        c.text(W / 2, y + 16, fmt(tr("Fin del episodio %1", "Episode %1 is over", "Fim do episódio %1"), {std::to_string(s.episode)}), GOLD,
+               Size::TITLE, Align::CENTER);
+        int ry = y + 76;
+        auto line = [&](const sbr::Standings::Row& r, uint32_t color) {
+            c.text(x + 60, ry, std::to_string(r.place) + ". " + clip(r.name, 40), color, Size::LARGE);
+            c.text(x + w - 60, ry, fmt(tr("%1 puntos", "%1 points", "%1 pontos"), {std::to_string(r.episode)}), WHITE, Size::LARGE,
+                   Align::RIGHT);
+            ry += 34;
+        };
+        for (int i = 0; i < 6 && i < int(s.standings.size()); i++)
+            line(s.standings[size_t(i)], s.colors[size_t(s.standings[size_t(i)].snake)]);
+        // the players further down, too
+        for (auto& r : s.standings)
+            if (r.place > 6 && r.snake < int(s.humans.size())) line(r, s.colors[size_t(r.snake)]);
+        c.text(W / 2, y + h - 40,
+               fmt(tr("A o toque: siguiente episodio (sigue solo en %1 s)", "A or a tap: next episode (goes on by itself in %1 s)",
+                      "A ou toque: próximo episódio (segue sozinho em %1 s)"),
+                   {std::to_string(std::max<int64_t>(0, leftMs / 1000))}),
+               DIM, Size::TEXT, Align::CENTER);
+    }
+
+    // ---- the game menu: every snake's standings, go on or end ----
+
+    static constexpr int MENU_ROWS = 28;
+
+    void menuInput() {
+        uint32_t b = pads.any();
+        auto snap = match->snapshot();
+        int last = std::max(0, (snap ? int(snap->standings.size()) : 0) - MENU_ROWS);
+        if (b & GD_UP) menuScroll = std::max(0, menuScroll - 1);
+        if (b & GD_DOWN) menuScroll = std::min(last, menuScroll + 1);
+        if (b & (GD_LB | GD_LT)) menuScroll = std::max(0, menuScroll - MENU_ROWS);
+        if (b & (GD_RB | GD_RT)) menuScroll = std::min(last, menuScroll + MENU_ROWS);
+        if (b & (GD_LEFT | GD_RIGHT)) menuButton ^= 1;
+        bool tapGoOn = pads.tap && pads.ty > H - 80 && pads.tx < W / 2;
+        bool tapEnd = pads.tap && pads.ty > H - 80 && pads.tx >= W / 2;
+        if ((b & (GD_B | GD_START)) || tapGoOn || ((b & GD_A) && menuButton == 0)) {
+            screen = MATCH;
+            match->frame(FPS, true);  // the players are marked before anything moves
+        } else if (tapEnd || ((b & GD_A) && menuButton == 1)) {
+            endMatch(true);
+        }
+    }
+
+    void drawMenu(Canvas& c) {
+        auto snap = match->snapshot();
+        if (snap) drawBoard(c, *snap);
+        else c.clear(BG);
+        c.blend(0, 0, W, H, PANEL, 215);
+        c.text(W / 2, 12, tr("Posiciones de este episodio", "This episode's standings", "Posições deste episódio"), GOLD, Size::LARGE,
+               Align::CENTER);
+        if (snap) {
+            int lh = Canvas::lineHeight(Size::SMALL);
+            int x = 20, y = 56;
+            c.text(x, y, sbr::Standings::detailHeader(labels()), DIM, Size::SMALL, Align::LEFT, 255, false);
+            for (int i = menuScroll; i < int(snap->standings.size()) && i < menuScroll + MENU_ROWS; i++) {
+                y += lh;
+                auto& r = snap->standings[size_t(i)];
+                c.text(x, y, sbr::Standings::detail(r), snap->colors[size_t(r.snake)], Size::SMALL, Align::LEFT, 255, false);
+            }
+        }
+        const char* buttons[2] = {tr("Seguir jugando", "Go on playing", "Continuar jogando"),
+                                  tr("Terminar la partida", "End the match", "Terminar a partida")};
+        for (int i = 0; i < 2; i++) {
+            int x = i == 0 ? W / 4 : 3 * W / 4;
+            if (i == menuButton) c.fill(x - 220, H - 66, 440, 44, SELECT);
+            c.text(x, H - 60, buttons[i], i == menuButton ? GOLD : WHITE, Size::LARGE, Align::CENTER);
+        }
+        c.text(W / 2, H - 92,
+               tr("↑↓ LB RB: recorrer · ←→ elegir · A: aceptar · B: seguir", "↑↓ LB RB: scroll · ←→ choose · A: accept · B: go on",
+                  "↑↓ LB RB: percorrer · ←→ escolher · A: aceitar · B: seguir"),
+               DIM, Size::SMALL, Align::CENTER);
+    }
+
+    // ---- the final report ----
+
+    void buildReport(const Json& r, const Match&) {
+        report.clear();
+        auto add = [&](const std::string& s, uint32_t color = WHITE) { report.emplace_back(s, color); };
+        int secs = int(r.num("play_seconds"));
+        add(fmt(tr("%1 turnos · %2 episodios · %3 min %4 s jugados", "%1 turns · %2 episodes · %3 min %4 s played",
+                   "%1 turnos · %2 episódios · %3 min %4 s jogados"),
+                {num((long long)r.num("turns")), std::to_string(int(r.num("episodes"))), std::to_string(secs / 60),
+                 std::to_string(secs % 60)}));
+        add(fmt(tr("%1 serpientes en un tablero de %2 · %3 turnos/s · semilla %4", "%1 snakes on a %2 board · %3 turns/s · seed %4",
+                   "%1 cobras num tabuleiro de %2 · %3 turnos/s · semente %4"),
+                {std::to_string(int(r.num("snakes"))), r.str("board"), std::to_string(int(r.num("turns_per_second"))),
+                 std::to_string((long long)r.num("seed"))}));
+        const Json& b = r["budget"];
+        add(tr("Tiempo de pensar: ", "Thinking budget: ", "Tempo de pensar: ") + b.str("text"), BUDGET_COLOR);
+        if (!b.flag("locked") && b.num("lowest") > 0 && b.num("lowest") != b.num("highest"))
+            add(fmt(tr("   entre %1 y %2 por jugada durante la partida (calor y batería)",
+                       "   between %1 and %2 per move during the match (heat and battery)",
+                       "   entre %1 e %2 por jogada durante a partida (calor e bateria)"),
+                    {num((long long)b.num("lowest")), num((long long)b.num("highest"))}),
+                BUDGET_COLOR);
+        const Json& t = r["tactics"];
+        if (!t.str("sha256").empty())
+            add(fmt(tr("Tácticas: compiladas %1 · %2", "Tactics: built %1 · %2", "Táticas: compiladas %1 · %2"),
+                    {t.str("built"), t.flag("updated") ? tr("actualizadas", "updated", "atualizadas")
+                                                       : tr("copia de la ROM", "the ROM's copy", "cópia da ROM")}),
+                DIM);
+        add("");
+        add(tr("Posiciones (puntos del episodio · mejor · ranking)", "Standings (episode points · best · ranking)",
+               "Posições (pontos do episódio · melhor · ranking)"),
+            GOLD);
+        for (auto& e : r["standings"].a)
+            add(fmt("%1. %2 · %3 · %4 · %5", {std::to_string(int(e.num("place"))), e.str("name"), std::to_string(int(e.num("episode"))),
+                                               std::to_string(int(e.num("best"))), fixed(e.num("ranking"), 1)}),
+                e.flag("human") ? GOLD : WHITE);
+        add("");
+        add(tr("Guardado con tus partidas (y en tu Drive): el aprendizaje DQN, tus récords y este informe.",
+               "Kept with your saves (and in your Drive): the DQN learning, your records and this report.",
+               "Guardado com seus jogos salvos (e no seu Drive): o aprendizado DQN, seus recordes e este relatório."),
+            DIM);
+    }
+
+    void finalInput() {
+        uint32_t b = pads.any();
+        int last = std::max(0, int(report.size()) - 22);
+        if (b & GD_UP) finalScroll = std::max(0, finalScroll - 1);
+        if (b & GD_DOWN) finalScroll = std::min(last, finalScroll + 1);
+        if ((b & (GD_A | GD_B | GD_START)) || pads.tap) screen = SETUP;
+    }
+
+    void drawFinal(Canvas& c) {
+        c.clear(BG);
+        c.text(W / 2, 14, tr("Fin de la partida", "The match is over", "Fim da partida"), GOLD, Size::TITLE, Align::CENTER);
+        int y = 70, lh = Canvas::lineHeight(Size::TEXT);
+        for (int i = finalScroll; i < int(report.size()) && y < H - 60; i++, y += lh)
+            c.text(40, y, clip(report[size_t(i)].first, 140), report[size_t(i)].second, Size::TEXT);
+        c.text(W / 2, H - 32,
+               tr("↑↓ recorrer · A: volver a la preparación", "↑↓ scroll · A: back to the setup", "↑↓ percorrer · A: voltar à preparação"), DIM,
+               Size::TEXT, Align::CENTER);
+    }
+
+    // ---- one frame ----
+
+    int frame(const gd_input& in, const gd_frame& f) {
+        int64_t now = steadyNs();
+        bool gap = lastFrame != 0 && now - lastFrame > GAP_NS;
+        lastFrame = now;
+        pads.read(in);
+        updates->poll();
+        switch (screen) {
+            case SETUP: setupInput(); break;
+            case KEYBOARD: keyboardInput(); break;
+            case MATCH: matchInput(); break;
+            case MENU: menuInput(); break;
+            case FINAL: finalInput(); break;
+        }
+        if (screen == MATCH && match) match->frame(FPS, gap);
+        Canvas c(f.pixels, f.width, f.height, int(f.pitch / 4));
+        switch (screen) {
+            case SETUP: drawSetup(c); break;
+            case KEYBOARD: drawKeyboard(c); break;
+            case MATCH: drawMatch(c); break;
+            case MENU: drawMenu(c); break;
+            case FINAL: drawFinal(c); break;
+        }
+        return 1;
+    }
+};
+
+void* create(const gd_host* host) {
+    if (!host || host->abi != GAMDROID_ABI) return nullptr;
+    return new Game(host);
+}
+
+void destroy(void* g) { delete static_cast<Game*>(g); }
+
+int frame(void* g, const gd_input* in, const gd_frame* f) { return static_cast<Game*>(g)->frame(*in, *f); }
+
+void reset(void* g) {
+    Game* game = static_cast<Game*>(g);
+    game->endMatch(false);
+    game->screen = SETUP;
+}
+
+// The match saves at each episode's end, every 5 minutes of play and when it ends; the setup when it changes.
+void save(void* g) {
+    Game* game = static_cast<Game*>(g);
+    game->settings.save(game->saveDir + "/settings.json");
+}
+
+const gd_game GAME = {GAMDROID_ABI, W, H, double(FPS), create, destroy, frame, reset, save};
+
+}  // namespace
+
+}  // namespace game
+
+#ifdef _WIN32
+#define GAME_EXPORT  // the PC harness links the game in
+#else
+#define GAME_EXPORT __attribute__((visibility("default")))
+#endif
+
+extern "C" GAME_EXPORT const gd_game* gamdroid_game(void) { return &game::GAME; }

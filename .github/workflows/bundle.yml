@@ -59,13 +59,15 @@ jobs:
           python tools/sbr_build.py --target android-arm64 --out dist/tactics-android-arm64.so tactics
           python tools/sbr_build.py --target android-x86_64 --out dist/tactics-android-x86_64.so tactics
           python - <<'EOF'
-          import hashlib, json, pathlib
+          import datetime, hashlib, json, pathlib
           d = pathlib.Path("dist")
           bundles = {}
           for so in sorted(d.glob("*.so")):
               bundles[so.name] = {"sha256": hashlib.sha256(so.read_bytes()).hexdigest(), "bytes": so.stat().st_size,
                                   "tactics": json.loads((d / (so.name + ".json")).read_text())}
-          (d / "manifest.json").write_text(json.dumps({"commit": "${{ github.sha }}", "bundles": bundles}, indent=1))
+          (d / "manifest.json").write_text(json.dumps({"commit": "${{ github.sha }}",
+              "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+              "bundles": bundles}, indent=1))
           EOF
 
       - uses: actions/upload-artifact@v4

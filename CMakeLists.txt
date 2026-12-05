@@ -6,10 +6,14 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 option(SBR_RUNNER "Build the command-line runner" ON)
+option(SBR_GAME "Build the game module of the Snake ROM (ISSAGAMDROID) and its PC harness" ON)
 
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
+
+# The game module is a shared library holding the engine: everything position-independent.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # Same float results everywhere: no fused multiply-add, no fast-math.
 add_compile_options(-ffp-contract=off -fno-fast-math)
@@ -40,5 +44,25 @@ if(SBR_RUNNER)
   target_link_libraries(sbr PRIVATE sbr_engine sbr_loader)
   if(ANDROID)
     target_link_options(sbr PRIVATE -static-libstdc++)
+  endif()
+endif()
+
+if(SBR_GAME)
+  set(SBR_GAME_SOURCES game/budget.cpp game/canvas.cpp game/json.cpp game/match.cpp game/records.cpp game/sha256.cpp
+      game/snake_game.cpp game/text.cpp game/updates.cpp game/watch.cpp)
+  set_source_files_properties(${SBR_GAME_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wshadow")
+  if(ANDROID)
+    # game.so: what ISSAGAMDROID loads from the ROM; it exports only gamdroid_game
+    add_library(snake_game SHARED ${SBR_GAME_SOURCES})
+    target_include_directories(snake_game PRIVATE game)
+    target_link_libraries(snake_game PRIVATE sbr_engine sbr_loader)
+    set_target_properties(snake_game PROPERTIES OUTPUT_NAME game PREFIX "" CXX_VISIBILITY_PRESET hidden)
+    target_link_options(snake_game PRIVATE -static-libstdc++ -Wl,--exclude-libs,ALL -Wl,--gc-sections
+                        -Wl,-z,max-page-size=16384)
+  else()
+    # the same game in a PC program that plays scripted frames and writes them as pictures
+    add_executable(game_harness tests/game_harness.cpp ${SBR_GAME_SOURCES})
+    target_include_directories(game_harness PRIVATE game)
+    target_link_libraries(game_harness PRIVATE sbr_engine sbr_loader)
   endif()
 endif()

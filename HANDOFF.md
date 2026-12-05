@@ -1,4 +1,37 @@
-# Hand-off: phase 2 done, phase 3 next
+# Hand-off: phase 3 done (the ROM on ISSAGAMDROID), waiting for DAN's test
+
+## State (phase 3, 2026-12-05)
+
+The game is a ROM for EmuGaMind's console ISSAGAMDROID (`cores/159_ISSAGAMDROID`, ABI in `game/gamdroid.h`, a copy of
+the core's `src/gamdroid.h`). `py -3.15 tools/make_rom.py` builds `build/rom/snake_battle_royale.gdr`: `game.so`
+(engine + loader + screens, stripped, only `gamdroid_game` exported), the offline tactics bundle
+`tactics/tactics-android-arm64.so`, its `tactics/manifest.json` (sha256, `built` UTC) and `game.cfg` (bundle name,
+manifest URL). `--target pc` stages the same files in `build/rom/pc/` for `tests/game_harness.cpp`
+(`build/pc/game_harness.exe <rom dir> <work dir> [snakes] [humans] [seconds]`, writes PPM screens).
+
+| File | What |
+|---|---|
+| `game/snake_game.cpp` | The module: screens (setup, name keyboard, match, menu, final report) at 1560x720, 30 fps; pads, touch |
+| `game/match.*` | A match on its own thread: load tactics, calibrate, play the ticks the frames grant (holds counted in frames) |
+| `game/budget.*` | The per-device budget (below) |
+| `game/updates.*` | Tactic updates: manifest at launch, sha256 check, read-only download in the cache, else the ROM's copy |
+| `game/records.*` | settings.json, players.json (Kotlin format), games.json (last 30, with the budget) |
+| `game/watch.*` | Announcements and the timed reports of the Kotlin game (leader, top 5, facts, hints) |
+| `game/canvas.*`, `text.*`, `json.*`, `sha256.*` | Drawing, the font (`tools/make_font.py`), the three languages, JSON, sha256 |
+
+The budget: a hidden arena with the match's tactics, board and threads runs at unlimited fuel (15 warm-up ticks, then
+>= 400 ms); fuel per ms = fuel used / wall time of the calls. Per call = fuel/ms x turn ms x 0.6 x heat x battery /
+tactic snakes, clamped to [rule/4, rule x 32]; heat: thermal status 2/3/>=4 -> 0.6/0.35/0.2, headroom > 0.9 -> x0.7;
+battery (not charging) < 30% -> 0.75, < 15% -> 0.5. Refreshed every new episode and every 30 s of play
+(`Arena::setFuel`). settings.json `locked_budget` (and `locked_fuel`) plays the rules' fuel or a fixed one: a
+tournament. Each game in games.json keeps its budget and per-episode changes; telemetry keeps `fuel_per_call`.
+
+PC harness, 200 snakes, 15 s: 15.1 turns/s, 3.0 ms a turn, 3,262,027 fuel per call (this PC 1.55 M/ms on 8 threads,
+rules 125,000). Phone figures: see the EmuGaMind report of 2026-12-05.
+
+Open: no voice and no AI tactics analysis (the Kotlin game had both); the manifest URL in `make_rom.py` is a placeholder
+until this repository and its release exist (item 4 below); the game saves its files at unload and when a match ends.
+
 
 ## State (phase 2, 2026-12-05)
 
@@ -211,7 +244,7 @@ uses the machine fully at its peaks without wasting compute. To build in phase 3
 - No idle compute: threads follow the cores the device offers; heat and battery cap the target, not a fixed limit.
 - Memory and depth limits are raised or lowered from what the tactics actually use in long runs (telemetry).
 
-## Phase 3
+## Phase 3 (the plan as written before it was built)
 
 1. **The ROM and the ISSAGAMDROID core**: link `libsbr_engine.a` and `libsbr_loader.a` (android-arm64, c++_static)
    into the app's native core. Download the bundle and `manifest.json` from the release (`bundle.yml`), check the

@@ -1,0 +1,421 @@
+#include "match.h"
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <random>
+
+#include "palette.h"
+#include "telemetry.h"
+#include "text.h"
+
+namespace fs = std::filesystem;
+
+namespace game {
+
+namespace {
+
+constexpr int MAX_SNAKES = 400;
+constexpr int MIN_FOODS = 8;
+constexpr int MAX_THREADS = 8;
+constexpr int64_t EPISODE_WAIT_MS = 60000;
+constexpr int COUNTDOWN_S = 3;
+constexpr int LOCATE_MS = 2000;
+constexpr int64_t SAVE_MS = 300000;
+constexpr int64_t REFRESH_MS = 30000;   // the budget follows the heat and the battery
+constexpr int64_t BLINK_MS = 400;
+constexpr double MAX_BACKLOG = 2;       // turns granted but not played yet
+constexpr uint32_t FOOD = 0xFFFFFF, ALERT = 0xFF3232;
+constexpr const char* QTABLES = "q_tables.bin";
+constexpr const char* KOTLIN_QTABLES = "q_tables_kotlin.bin";  // what the Kotlin game saved: learning carries over
+
+int64_t steadyNs() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+uint32_t brighter(uint32_t c) {
+    uint32_t r = std::min(255u, ((c >> 16) & 0xFF) * 13 / 10);
+    uint32_t g = std::min(255u, ((c >> 8) & 0xFF) * 13 / 10);
+    uint32_t b = std::min(255u, (c & 0xFF) * 13 / 10);
+    return r << 16 | g << 8 | b;
+}
+
+}  // namespace
+
+Match::Match(const gd_host* host, const Settings& settings, const TacticsSource& tactics, const std::string& saveDir)
+    : host_(host), settings_(settings), source_(tactics), saveDir_(saveDir) {
+    humans_ = std::clamp(settings.humans, 0, sbr::Rules::MAX_HUMANS);
+    episodes_.type = Json::ARRAY;
+    seed_ = (steadyNs() ^ int64_t(std::random_device{}())) & 0x7fffffff;
+    startedAt_ = localTime();
+    thread_ = std::thread([this] { run(); });
+}
+
+Match::~Match() { finish(); }
+
+void Match::note(const std::string& s) {
+    std::lock_guard<std::mutex> g(noteLock_);
+    note_ = s;
+    host_->log(("snake: " + s).c_str());
+}
+
+std::string Match::preparing() const {
+    std::lock_guard<std::mutex> g(noteLock_);
+    return note_;
+}
+
+std::string Match::nameOf(const sbr::Snake& s) const {
+    switch (s.kind) {
+        case sbr::Kind::HUMAN: return settings_.nameOf(s.id);
+        case sbr::Kind::DQN: return settings_.dqnOnly ? philosopher(s.name) : "DQN " + philosopher(s.name);
+        default: return s.name;
+    }
+}
+
+bool Match::prepare() {
+    std::vector<sbr::TacticEntry*> tactics;
+    if (!settings_.dqnOnly) {
+        note(tr("Cargando las tácticas…", "Loading the tactics…", "Carregando as táticas…"));
+        std::string error;
+        bundle_ = sbr::Bundle::open(source_.path, error);
+        if (!bundle_) {
+            host_->log(("snake: no tactics: " + error).c_str());
+        } else {
+            entries_ = bundle_->entries();
+            for (auto& e : entries_) tactics.push_back(e.get());
+        }
+    }
+    // the models in a different order every match, so a small one is not always the same alphabetical few
+    std::mt19937_64 order{uint64_t(seed_)};
+    std::shuffle(tactics.begin(), tactics.end(), order);
+    int wanted = settings_.snakes > 0 ? settings_.snakes : sbr::Rules::defaultSnakes(int(tactics.size()) + humans_);
+    int width, height;
+    Settings::boardSize(settings_.board, width, height);
+    if (width == 0) sbr::Rules::board(wanted, width, height);
+    // the snakes start side by side on the middle row: at most one per column
+    int snakes = std::clamp(wanted, std::max(1, humans_), std::min(MAX_SNAKES, width - 2));
+    if (int(tactics.size()) > snakes - humans_) tactics.resize(size_t(std::max(0, snakes - humans_)));
+
+    plan_.tactics = tactics;
+    plan_.width = width;
+    plan_.height = height;
+    plan_.snakes = snakes;
+    plan_.threads = std::clamp(host_->cpu_cores, 1, MAX_THREADS);
+    plan_.turnsPerSecond = settings_.turnsPerSecond;
+    plan_.locked = settings_.lockedBudget;
+    plan_.lockedFuel = settings_.lockedFuel;
+    plan_.bundleSha = source_.sha256;
+    double rate = 0;
+    if (!plan_.locked && !tactics.empty()) {
+        note(fmt(tr("Midiendo este equipo con %1 tácticas en %2 hilos…", "Measuring this device with %1 tactics on %2 threads…",
+                    "Medindo este aparelho com %1 táticas em %2 threads…"),
+                 {std::to_string(tactics.size()), std::to_string(plan_.threads)}));
+        rate = measureFuelPerMs(plan_);
+        if (stopping_) return false;
+    }
+    budget_ = budgetFor(plan_, rate, host_);
+
+    note(tr("Preparando la arena…", "Setting up the arena…", "Preparando a arena…"));
+    sbr::ArenaConfig cfg;
+    cfg.width = width;
+    cfg.height = height;
+    cfg.snakes = snakes;
+    cfg.foods = std::max(MIN_FOODS, int(std::nearbyint(snakes * Settings::foodPerSnake(settings_.food))));
+    cfg.seed = seed_;
+    cfg.humans = humans_;
+    cfg.fuel = budget_.perCall;
+    cfg.threads = plan_.threads;
+    brain_ = std::make_unique<sbr::Brain>(seed_);
+    arena_ = std::make_unique<sbr::Arena>(cfg, tactics, brain_.get());
+    std::string q = saveDir_ + "/" + QTABLES;
+    if (!fs::exists(q) && fs::exists(saveDir_ + "/" + KOTLIN_QTABLES)) q = saveDir_ + "/" + KOTLIN_QTABLES;
+    sbr::Brain::load(q, brain_.get(), arena_->snakes);
+    arena_->events = &events_;
+    arena_->onEpisodeEnd = [this] { save(true); };
+    arena_->beforeNewEpisode = [this] { beforeNewEpisode(); };
+    colors_ = sbr::Palette::forSnakes(arena_->snakes);
+    for (auto& c : colors_) c &= 0xFFFFFF;
+    players_ = std::make_unique<Players>(saveDir_ + "/players.json");
+    std::vector<std::string> names;
+    for (int i = 0; i < humans_; i++) names.push_back(settings_.nameOf(i));
+    players_->startGame(names);
+    savedFoods_.assign(size_t(humans_), 0);
+    WatchContext ctx;
+    ctx.arena = arena_.get();
+    ctx.brain = brain_.get();
+    ctx.players = players_.get();
+    ctx.colors = &colors_;
+    ctx.nameOf = [this](const sbr::Snake& s) { return nameOf(s); };
+    ctx.playerName = [this](int i) { return settings_.nameOf(i); };
+    ctx.humans = humans_;
+    ctx.dqnOnly = settings_.dqnOnly || tactics.empty();
+    watch_ = std::make_unique<Watch>(ctx);
+    if (!settings_.dqnOnly && tactics.empty())
+        watch_->announce(tr("No se pudieron cargar las tácticas: juegan solo serpientes DQN",
+                            "The tactics could not be loaded: only DQN snakes play",
+                            "Não foi possível carregar as táticas: jogam só cobras DQN"),
+                         ALERT, 0, 10000);
+    watch_->announce(budget_.describe(), 0xB0BEC5, 0, 10000);
+    standings_ = sbr::Standings::of(*arena_, [this](const sbr::Snake& s) {
+        return s.kind == sbr::Kind::TACTIC ? sbr::Standings::shortName(s.name) : nameOf(s);
+    });
+    publish(false);
+    return true;
+}
+
+void Match::run() {
+    if (!prepare()) {
+        if (!stopping_) state_ = State::FAILED;
+        return;
+    }
+    windowStart_ = steadyNs();
+    state_ = State::PLAYING;
+    while (true) {
+        {
+            std::unique_lock<std::mutex> l(lock_);
+            cv_.wait(l, [this] { return stopping_ || credits_ >= 1; });
+            if (stopping_) break;
+            credits_ -= 1;
+        }
+        step();
+    }
+}
+
+void Match::frame(int fps, bool gap) {
+    fps_ = std::max(1, fps);
+    if (state_ != State::PLAYING) return;
+    int64_t ms = 1000 / fps_;
+    playMs_ += ms;
+    std::lock_guard<std::mutex> g(lock_);
+    if (gap && !countdown_ && hold_ <= 0) {
+        hold_ = LOCATE_MS * fps_ / 1000;
+        countdown_ = false;
+    }
+    if (episodeEnd_) {
+        waitLeft_ -= ms;
+        if (waitLeft_ <= 0) cv_.notify_all();
+        return;
+    }
+    if (hold_ > 0) {
+        hold_--;
+        return;
+    }
+    credits_ = std::min(MAX_BACKLOG, credits_ + double(settings_.turnsPerSecond) / fps_);
+    if (credits_ >= 1) cv_.notify_all();
+}
+
+void Match::steer(int player, int move) {
+    if (state_ == State::PLAYING && player >= 0 && player < humans_ && arena_) arena_->steer(player, move);
+}
+
+void Match::goOn() {
+    goOn_ = true;
+    cv_.notify_all();
+}
+
+void Match::step() {
+    sbr::Arena& a = *arena_;
+    // a new episode (the first one too): everybody on new places, a 3-2-1 before they move
+    if (a.episode != lastEpisode_) {
+        lastEpisode_ = a.episode;
+        if (a.episode > 0) {
+            refresh(budget_, host_);
+            a.setFuel(budget_.perCall);
+            refreshedAt_ = playMs_;
+        }
+        {
+            std::lock_guard<std::mutex> g(lock_);
+            hold_ = COUNTDOWN_S * fps_;
+            countdown_ = true;
+            credits_ = 0;
+        }
+        publish(false);
+        return;
+    }
+    if (countdown_ && hold_ <= 0) countdown_ = false;
+    a.tick();
+    int64_t now = playMs_;
+    watch_->take(events_, now);
+    windowTurns_++;
+    int64_t t = steadyNs();
+    if (t - windowStart_ >= 1'000'000'000LL) {
+        tps_ = windowTurns_ * 1e9 / double(t - windowStart_);
+        windowStart_ = t;
+        windowTurns_ = 0;
+    }
+    if (now - refreshedAt_ >= REFRESH_MS) {
+        refreshedAt_ = now;
+        int64_t before = budget_.perCall;
+        refresh(budget_, host_);
+        a.setFuel(budget_.perCall);
+        if (budget_.perCall < before * 9 / 10 || budget_.perCall > before * 11 / 10)
+            watch_->announce(budget_.describe(), 0xB0BEC5, now);
+    }
+    if (now - savedAt_ >= SAVE_MS) {
+        savedAt_ = now;
+        save(false);
+    }
+    bool table = now - standingsAt_ >= sbr::Standings::REFRESH_MS;
+    if (table) standingsAt_ = now;
+    publish(table);
+}
+
+void Match::publish(bool standings) {
+    const sbr::Arena& a = *arena_;
+    auto s = std::make_shared<Snapshot>();
+    s->width = a.width;
+    s->height = a.height;
+    s->cells.assign(size_t(a.cells), 0);
+    for (int i = 0; i < a.foodCount(); i++) s->cells[size_t(a.foods[size_t(i)])] = FOOD;
+    // a head flashes red while a rule changes for its snake, as in SNAKES.py
+    bool blink = (playMs_ / BLINK_MS) % 2 == 0;
+    for (auto& sp : a.snakes) {
+        const sbr::Snake& sn = *sp;
+        uint32_t c = colors_[size_t(sn.id)];
+        for (int k = sn.body.size() - 1; k >= 1; k--) {
+            int cell = sn.body[k];
+            if (cell >= 0) s->cells[size_t(cell)] = c;
+        }
+        int head = sn.body.head();
+        if (head >= 0) s->cells[size_t(head)] = blink && (sn.warning || a.frame < sn.flashUntil) ? ALERT : brighter(c);
+        if (sn.kind == sbr::Kind::TACTIC) s->tactics++;
+        if (sn.kind == sbr::Kind::DQN) s->dqn++;
+    }
+    for (int i = 0; i < humans_; i++) {
+        const sbr::Snake& sn = *a.snakes[size_t(i)];
+        Snapshot::Human h;
+        h.head = sn.alive ? sn.body.head() : -1;
+        h.dir = sn.dir;
+        h.score = sn.score;
+        h.episodeBest = sn.episodeBest;
+        h.color = colors_[size_t(i)];
+        h.name = settings_.nameOf(i);
+        s->humans.push_back(h);
+    }
+    s->turn = a.frame;
+    s->episode = a.episode + 1;
+    s->snakes = int(a.snakes.size());
+    s->turnsPerSecond = tps_;
+    s->tickMs = a.lastTickNanos / 1e6;
+    s->decideMs = a.lastDecideNanos / 1e6;
+    s->budget = budget_.brief();
+    s->thermal = budget_.thermal;
+    if (standings)
+        standings_ = sbr::Standings::of(a, [this](const sbr::Snake& x) {
+            return x.kind == sbr::Kind::TACTIC ? sbr::Standings::shortName(x.name) : nameOf(x);
+        });
+    s->standings = standings_;
+    s->colors = colors_;
+    std::lock_guard<std::mutex> g(snapLock_);
+    snap_ = std::move(s);
+}
+
+std::shared_ptr<const Snapshot> Match::snapshot() const {
+    std::lock_guard<std::mutex> g(snapLock_);
+    return snap_;
+}
+
+// Every snake has died once: the match waits for the players (A or a tap) or goes on by itself after a minute of play.
+void Match::beforeNewEpisode() {
+    Json e = Json::object();
+    e.set("episode", double(arena_->episode + 1)).set("turns", double(arena_->frame)).set("fuel_per_call", double(budget_.perCall));
+    e.set("thermal", double(budget_.thermal));
+    episodes_.a.push_back(e);
+    publish(true);
+    std::unique_lock<std::mutex> l(lock_);
+    goOn_ = false;
+    waitLeft_ = EPISODE_WAIT_MS;
+    episodeEnd_ = true;
+    cv_.wait(l, [this] { return stopping_ || goOn_ || waitLeft_ <= 0; });
+    episodeEnd_ = false;
+    credits_ = 0;
+}
+
+void Match::save(bool episodeEnded) {
+    if (!arena_) return;
+    std::error_code ec;
+    fs::create_directories(saveDir_, ec);
+    if (!sbr::Brain::save(saveDir_ + "/" + QTABLES, brain_.get(), arena_->snakes, arena_->episode))
+        host_->log("snake: learning not saved");
+    for (int i = 0; i < humans_; i++) {
+        const sbr::Snake& s = *arena_->snakes[size_t(i)];
+        int place = 1;
+        for (auto& o : arena_->snakes) place += o->rankingScore() > s.rankingScore();
+        players_->update(settings_.nameOf(i), s.bestScore(), place, s.foodsEaten - savedFoods_[size_t(i)], episodeEnded);
+        savedFoods_[size_t(i)] = s.foodsEaten;
+    }
+    players_->save();
+    using sbr::Telemetry::json;
+    sbr::Telemetry::Fields run{{"platform", json(std::string("android"))},
+                               {"app", json(std::string("EmuGaMind"))},
+                               {"players", std::to_string(humans_)},
+                               {"turns_per_second", std::to_string(settings_.turnsPerSecond)},
+                               {"dqn_only", settings_.dqnOnly ? "true" : "false"},
+                               {"threads", std::to_string(budget_.threads)},
+                               {"fuel_per_call", std::to_string(budget_.perCall)},
+                               {"fuel_per_ms", json(budget_.fuelPerMs)},
+                               {"budget_locked", budget_.locked ? "true" : "false"},
+                               {"tactics_built", json(source_.built)},
+                               {"tactics_sha256", json(source_.sha256)}};
+    if (!sbr::Telemetry::write(saveDir_ + "/telemetry.json", *arena_, brain_.get(), run, {}, localTime()))
+        host_->log("snake: telemetry not saved");
+}
+
+Json Match::finish() {
+    if (thread_.joinable()) {
+        {
+            std::lock_guard<std::mutex> g(lock_);
+            stopping_ = true;
+        }
+        cv_.notify_all();
+        thread_.join();
+    }
+    Json r = Json::object();
+    if (!arena_) return r;
+    save(false);
+    const sbr::Arena& a = *arena_;
+    r.set("date", startedAt_).set("ended", localTime()).set("play_seconds", double(playMs_ / 1000));
+    r.set("turns", double(a.frame)).set("episodes", double(a.episode + 1)).set("snakes", double(a.snakes.size()));
+    r.set("board", std::to_string(a.width) + "x" + std::to_string(a.height)).set("seed", double(seed_));
+    r.set("turns_per_second", double(settings_.turnsPerSecond));
+    Json b = Json::object();
+    b.set("locked", budget_.locked).set("fuel_per_call", double(budget_.perCall)).set("rule", double(budget_.rule));
+    b.set("fuel_per_ms", budget_.fuelPerMs).set("threads", double(budget_.threads)).set("lowest", double(budget_.lowest));
+    b.set("highest", double(budget_.highest)).set("thermal", double(budget_.thermal)).set("battery", double(budget_.level));
+    b.set("text", budget_.describe());
+    r.set("budget", b);
+    r.set("episode_budgets", episodes_);
+    Json t = Json::object();
+    t.set("built", source_.built).set("sha256", source_.sha256).set("updated", source_.updated);
+    r.set("tactics", t);
+    Json top;
+    top.type = Json::ARRAY;
+    auto rows = sbr::Standings::of(a, [this](const sbr::Snake& x) {
+        return x.kind == sbr::Kind::TACTIC ? sbr::Standings::shortName(x.name) : nameOf(x);
+    });
+    for (auto& row : rows) {
+        Json o = Json::object();
+        o.set("place", double(row.place)).set("name", row.name).set("episode", double(row.episode));
+        o.set("best", double(row.best)).set("ranking", row.ranking).set("deaths", double(row.deaths));
+        o.set("human", row.snake < humans_);
+        top.a.push_back(o);
+    }
+    // the first 20 and every player
+    Json kept;
+    kept.type = Json::ARRAY;
+    for (size_t i = 0; i < top.a.size(); i++)
+        if (i < 20 || top.a[i].flag("human")) kept.a.push_back(top.a[i]);
+    r.set("standings", kept);
+    History h(saveDir_ + "/games.json");
+    h.add(r);
+    h.save();
+    // the arena goes before the tactics it runs
+    arena_.reset();
+    watch_.reset();
+    entries_.clear();
+    bundle_.reset();
+    return r;
+}
+
+}  // namespace game
