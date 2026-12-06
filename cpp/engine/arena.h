@@ -1,0 +1,167 @@
+// SNAKES.py's game (Game.step_simulation and what it calls), in cells, as the Kotlin arena's Arena.kt. One tick:
+// every snake chooses (tactics in parallel: they only read the turn's state), all move (wrap while the score before
+// the move is below 200), the collision grid is rebuilt, then in list order each snake eats (first food in list
+// order on its head; ties go to the first snake) and is checked for death with its score after eating; rewards;
+// finally the dead drop food on every 2nd cell and respawn. Food and respawn positions come from Python's Mersenne
+// Twister with the same calls in the same order, so a game depends only on its seed and its tactics.
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "snake_features.h"
+#include "food_race.h"
+#include "point_grid.h"
+#include "py_random.h"
+#include "rules.h"
+#include "snake.h"
+#include "workers.h"
+
+namespace sbr {
+
+class Brain;
+
+// A moment worth showing: kind is rule100, warn100, walls, rivals, ten (detail = turns) or died (detail = cause).
+struct GameEvent {
+    int snake;
+    std::string kind, detail;
+    int64_t turn;
+};
+
+struct ArenaConfig {
+    int width = 195, height = 90, snakes = 10, foods = 8;
+    int64_t seed = 1;
+    int humans = 0;            // human players, the first snakes (0 to Rules::MAX_HUMANS)
+    int64_t budgetNanos = 0;   // per-call time the fuel stands for (nanosLeft, statistics); 0 = Rules::budgetNanos(snakes)
+    int64_t fuel = 0;          // per-call fuel; 0 = Rules::budgetFuel(snakes), < 0 = unlimited
+    int64_t memoryPerTactic = Rules::MEMORY_PER_TACTIC;
+    int threads = 1;           // threads that run the tactics' decide() calls (the rest of the tick is serial)
+    bool fullState = false;    // compute the 7 planning values for tactics too even without learners
+    std::function<int64_t()> callClock;  // times each call (statistics only); default steady_clock
+};
+
+class Arena {
+public:
+    Arena(const ArenaConfig& cfg, const std::vector<TacticEntry*>& tactics, Brain* brain = nullptr);
+    ~Arena();
+    Arena(const Arena&) = delete;
+
+    void tick();
+
+    // A new fuel budget per call (a device's own, measured while it plays); only between ticks. Ignored with
+    // unlimited fuel (cfg.fuel < 0).
+    // A new fuel per call, and the time it stands for (nanosLeft(), the over-budget count) when nanos > 0.
+    void setFuel(int64_t perCall, int64_t nanos = 0) {
+        if (cfg.fuel < 0 || perCall <= 0) return;
+        fuel = perCall;
+        cutoff = Rules::CUTOFF_FACTOR * perCall;
+        if (nanos > 0) budget = nanos;
+    }
+
+    // Hot reload: a new instance for every snake whose entry's implementation changed.
+    void refreshTactics();
+    void updateCodeFactors();
+
+    bool fell(const Snake& s) const { return fallen_[size_t(s.id)]; }
+    std::vector<Snake*> episodeStandings() const;
+    void steer(int player, int move) {
+        if (player >= 0 && player < Rules::MAX_HUMANS) humanDirs_[player].store(move);
+    }
+
+    int64_t dist2(int x0, int y0, int x1, int y1, bool tor) const {
+        return sbr::dist2(width, height, x0, y0, x1, y1, tor);
+    }
+    int foodCount() const { return int(foods.size()); }
+
+    // Snake.shortest_delta: direct, +size or -size, whichever is shortest (the first on ties).
+    static int shortestDelta(int from, int to, int size, bool toroidal) {
+        int direct = to - from;
+        if (!toroidal) return direct;
+        int best = direct;
+        if (std::abs(direct + size) < std::abs(best)) best = direct + size;
+        if (std::abs(direct - size) < std::abs(best)) best = direct - size;
+        return best;
+    }
+
+    static constexpr int PX = 20;
+    static constexpr int FLASH_TURNS = 45;
+    static constexpr int OUT = -1;
+
+    const ArenaConfig cfg;
+    const int width, height, cells;
+    PyRandom rng;
+    int64_t budget;  // ns
+    int64_t fuel;    // fuel budget per call: nanosLeft() reaches 0 there
+    int64_t cutoff;  // fuel at which a call is cut off: Rules::CUTOFF_FACTOR x fuel
+    std::vector<std::unique_ptr<Snake>> snakes;
+    std::vector<int> foods;
+    std::vector<int> distinct;   // per cell: how many different snakes have a cell there
+    std::vector<int8_t> bodies;  // per cell: body cells of all snakes, capped at 127
+    PointGrid foodIndex, headIndex;
+    int64_t frame = 0;
+    int episode = 0;
+    int64_t deathsTotal = 0;
+    int64_t lastTickNanos = 0, lastDecideNanos = 0;
+    std::function<void()> onEpisodeEnd, beforeNewEpisode;
+    std::vector<GameEvent>* events = nullptr;  // collected only while set
+
+private:
+    int randomCell();
+    void addFood(int cell);
+    void removeFood(int index);
+    void indexFoods();
+    void indexHeads();
+    void scratch(int n);
+    void buildGrid(bool withBodies);
+    void newEpisode();
+    void eat(Snake& s, int head);
+    void die(Snake& s, const char* code);
+    std::string killerAt(const Snake& s, int head) const;
+    void move(Snake& s);
+    void respawn(Snake& s);
+    const std::vector<int>& validMoves(const Snake& s) const;
+    void observe(Snake& s, Features& f, bool full);
+    bool learns(const Snake& s) const;
+    void decide(Snake& s, Features& f, bool learning);
+    void fillPerception(Snake& s, Features& f);
+    void applyTacticChoice(Snake& s);
+    void emit(const Snake& s, const char* kind, const std::string& detail = "");
+    void createTactic(Snake& s);
+    void destroyTactic(Snake& s);
+    int64_t now() const;
+
+    Brain* brain_;
+    std::vector<int> foodOnCell_, mark_;
+    std::vector<int> foodsSnapshot_;
+    FoodRace raceTor_, raceWall_;
+    std::unique_ptr<PointGrid::Visits> raceVisits_;
+    std::vector<int> gx_, gy_, gid_, heads_, headIds_;
+    std::vector<sapi::Enemy> enemyAll_;
+    std::vector<char> fallen_, died_;
+    int fallenCount_ = 0;
+    std::atomic<int> humanDirs_[Rules::MAX_HUMANS];
+    std::vector<std::unique_ptr<Features>> features_;  // one per thread, [0] = the game thread's
+    std::vector<int> tacticIdx_;
+    std::vector<int> otherIdx_;    // the DQN snakes and the players, observed together on all threads
+    std::vector<int> exploitIdx_;  // this turn's DQN snakes whose move the network picks
+    struct DqnMoves {
+        int allowed[4];
+        int n;
+    };
+    std::vector<DqnMoves> dqnMoves_;              // per snake: its shielded moves this turn
+    std::vector<std::vector<float>> netScratch_;  // per thread: the network's activations
+    std::unique_ptr<Workers> pool_;
+
+public:
+    // Valid moves without reversing (index = current direction), and all four (index 4), in ACTIONS order.
+    static const std::vector<int> VALID[5];
+};
+
+const char* faultName(int fault);
+
+}  // namespace sbr

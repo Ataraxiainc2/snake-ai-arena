@@ -1,0 +1,47 @@
+# C++ engine digests, reference tactics only (identical on PC 1/24 threads and on the phone, arm64, 8 threads).
+# Each block: the bench arguments, then its digest lines. Compare with the Kotlin arena's output of the same arguments.
+
+bench --no-files --no-time-limit --seed 7 --digest 100
+digest turn 2100 crc f7ba936e best 163
+digest turn 2200 crc aea9cccd best 168
+digest turn 2300 crc 50f5eed8 best 178
+digest turn 2400 crc 8a6534bf best 184
+digest turn 2500 crc ef303b1f best 188
+
+bench --no-files --no-time-limit --seed 7 --digest 100 --snakes 50 --cells 195x90
+digest turn 2100 crc 8f24b0de best 128
+digest turn 2200 crc 9a3f84dc best 133
+digest turn 2300 crc 1db89f70 best 137
+digest turn 2400 crc 600924db best 143
+digest turn 2500 crc ac15b33e best 144
+
+bench --no-files --no-time-limit --seed 7 --digest 100 --snakes 20 --cells 40x30 --warmup 1500 --ticks 1500
+digest turn 1600 crc 387c5e60 best 194
+digest turn 1700 crc 16efe250 best 201
+digest turn 1800 crc dcd4618f best 212
+digest turn 1900 crc 59d90fd2 best 219
+digest turn 2000 crc 77617668 best 229
+digest turn 2100 crc 0f4fbac4 best 234
+digest turn 2200 crc c392b168 best 250
+digest turn 2300 crc f6f230a3 best 257
+digest turn 2400 crc e76e6f8b best 261
+digest turn 2500 crc b439c828 best 271
+digest turn 2600 crc e9fc5741 best 281
+digest turn 2700 crc f330be8b best 298
+digest turn 2800 crc 156d25c7 best 299
+digest turn 2900 crc 7f6994f3 best 299
+digest turn 3000 crc 55fecbac best 299
+
+bench --no-files --no-time-limit --seed 7 --digest 100 --snakes 120 --cells 120x60 --warmup 3000
+digest turn 3100 crc 0abb6648 best 301
+digest turn 3200 crc 43c5b113 best 301
+digest turn 3300 crc 70f66578 best 301
+digest turn 3400 crc 3ddae92d best 301
+digest turn 3500 crc cf6130be best 306
+
+bench --no-files --no-time-limit --seed 7 --digest 100 --snakes 100 --cells 120x80 --dqn 40 --warmup 1500
+digest turn 1600 crc 57513c24 best 168
+digest turn 1700 crc d742e242 best 177
+digest turn 1800 crc 8f1f3749 best 188
+digest turn 1900 crc 24bfc0d7 best 194
+digest turn 2000 crc 52801f48 best 209
