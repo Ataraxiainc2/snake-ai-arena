@@ -30,7 +30,7 @@ import sbr_build  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MAGIC = b"ISSAGDR1"
-# Where the tactics workflow publishes (.github/workflows/bundle.yml); the repository does not exist yet.
+# Where the tactics workflow publishes (.github/workflows/bundle.yml).
 DEFAULT_MANIFEST = "https://github.com/Ataraxiainc2/snake-ai-arena/releases/download/tactics-latest/manifest.json"
 
 

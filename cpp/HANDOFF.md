@@ -57,8 +57,8 @@ fuel); the phone did not warm in 3 minutes, so the heat cap never acted and the 
 shell cannot read the battery files either (battery -1 in the harness); in EmuGaMind the player passes the battery
 (GET_DEVICE_POWER). Still to see: a long game (20+ minutes) on the phone in EmuGaMind, to watch the heat cap work.
 
-Open: no AI tactics analysis (the Kotlin game had it); the manifest URL in `make_rom.py` is a placeholder until this
-repository and its release exist (item 4 below); the game saves its files at unload and when a match ends.
+Open: no AI tactics analysis (the Kotlin game had it); the game checks the release `tactics-latest` of this repository at launch (live since
+2026-12-06); the game saves its files at unload and when a match ends.
 
 ### After DAN's first test at 400 snakes (2026-12-05)
 
