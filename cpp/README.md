@@ -19,9 +19,11 @@ tools/build.py          builds the engine, the runner and the reference bundle f
 tools/parity.py         compares game digests across builds, machines and (organizer only) the Kotlin arena
 tools/tactic_parity.py  plays each tactic (or all together) here and in the Kotlin arena and compares the digests
 tests/                  the checker test and its bad tactics
-tactics/                the competing tactics: the 19 published Kotlin tactics, translated move for move
-tactics/rules_cpp.txt   the rules given to the models (tools/rules_chat_cpp.txt: the short chat version)
 ```
+
+The competing tactics live outside this folder, in `../tactics/cpp/` (the 19 published Kotlin tactics, translated
+move for move), with `rules_cpp.txt`, the rules given to the models (`../tools/rules_chat_cpp.txt`: the short chat
+version). Run every command below from `cpp/`.
 
 ## Build
 
@@ -40,8 +42,8 @@ Everything is compiled with `-ffp-contract=off -fno-fast-math`, so float results
 A bundle of tactics:
 
 ```
-py -3.15 tools/sbr_build.py --target pc --out build/bundles/tactics.dll tactics
-py -3.15 tools/sbr_build.py --target android-arm64 --out build/bundles/tactics-arm64.so tactics
+py -3.15 tools/sbr_build.py --target pc --out build/bundles/tactics.dll ../tactics/cpp
+py -3.15 tools/sbr_build.py --target android-arm64 --out build/bundles/tactics-arm64.so ../tactics/cpp
 ```
 
 Each file is checked, instrumented, wrapped in a namespace of its own and compiled; checks and objects are cached by

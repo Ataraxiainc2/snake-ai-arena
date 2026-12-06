@@ -11,8 +11,8 @@ import java.time.Duration
 
 /**
  * SNAKES.py's sync_model_catalog_files for the Kotlin arena: every text model of https://models.dev/api.json (same
- * filters and file names as SNAKES.py), plus the name of every non-empty Python tactic in tacticas/, gets an empty
- * kotlin/tactics/Lab-Model_Name.kt ready to be filled. Existing files are never touched: each one is created only
+ * filters and file names as SNAKES.py), plus the name of every non-empty Python tactic in tactics/py/, gets an empty
+ * tactics/kt/Lab-Model_Name.kt ready to be filled. Existing files are never touched: each one is created only
  * if it does not exist (an atomic create, so a file a model is writing at that moment is safe). Empty files do not play.
  */
 object Catalog {

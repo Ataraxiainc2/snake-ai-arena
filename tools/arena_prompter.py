@@ -18,11 +18,11 @@ What it does:
  - Model catalog, as EmuGaMind builds it (models.dev: providers whose API the app can speak, majors pinned to their
    host), completed with every provider's own public GET /models (no key: free) and the rich public lists of llmtr
    (free models and until when, parsed from each description) and OpenRouter (":free" models, expiration_date).
- - Prompt: tools/rules_chat_kotlin.txt (the short rules for a chat model; kotlin/tactics/rules_kotlin.txt is for
+ - Prompt: tools/rules_chat_kotlin.txt (the short rules for a chat model; tactics/kt/rules_kotlin.txt is for
    agents that work in the folder) + the entry's own recommendation from rules_kotlin.txt + its current code + the
    leader's code + "only your code; copying is allowed, the goal is to win". Editable before sending.
  - Sends it with the user's key (D:\\SC\\AK\\A, or one pasted for this session), shows the answer and the Kotlin block,
-   copies it, and names the file for kotlin/tactics.
+   copies it, and names the file for tactics/kt.
 
 Keys stay in this process: the page never receives them, a key goes only to the host of the provider it belongs to,
 and nothing is sent until the user presses Send. The server listens on 127.0.0.1 only and every API call needs the
@@ -48,7 +48,7 @@ from urllib.parse import urlparse
 
 HERE = Path(__file__).resolve().parent
 ARENA = HERE.parent
-TACTICS = ARENA / "kotlin" / "tactics"
+TACTICS = ARENA / "tactics" / "kt"
 RULES = TACTICS / "rules_kotlin.txt"
 TELEMETRY = ARENA / "kotlin" / "telemetry_kotlin.json"
 PAGE = HERE / "arena_prompter.html"
@@ -700,11 +700,11 @@ def redact(text, key):
 # ---------------------------------------------------------------------------------------------------------------
 # The two arenas: the same names, ranking rows and prompt; their own folder, rules, telemetry and code fence.
 LANGS = {
-    "kotlin": {"dir": TACTICS, "ext": ".kt", "rules": RULES, "rules_label": "kotlin/tactics/rules_kotlin.txt",
+    "kotlin": {"dir": TACTICS, "ext": ".kt", "rules": RULES, "rules_label": "tactics/kt/rules_kotlin.txt",
                "chat": HERE / "rules_chat_kotlin.txt",
                "telemetry": TELEMETRY, "fence": "kotlin", "arena": "Kotlin Snake arena"},
-    "python": {"dir": ARENA / "tacticas", "ext": ".py", "rules": ARENA / "tacticas" / "rules.txt",
-               "rules_label": "tacticas/rules.txt", "telemetry": ARENA / "telemetry.json", "fence": "python",
+    "python": {"dir": ARENA / "tactics" / "py", "ext": ".py", "rules": ARENA / "tactics" / "py" / "rules.txt",
+               "rules_label": "tactics/py/rules.txt", "telemetry": ARENA / "telemetry.json", "fence": "python",
                "arena": "Python Snake arena (SNAKES.py)"},
 }
 
@@ -1078,14 +1078,14 @@ def arena_check(name, lang, code, workdir):
     """(passed, report): the arena's own check on a staged copy, so nothing reaches the arena before it passes."""
     import subprocess
     if lang == "kotlin":
-        stage = workdir / "kotlin" / "tactics" / f"{name}.kt"
+        stage = workdir / "tactics" / "kt" / f"{name}.kt"
         stage.parent.mkdir(parents=True, exist_ok=True)
         stage.write_text(code.rstrip() + "\n", encoding="utf-8", newline="\n")
         gradlew = ARENA / "kotlin" / ("gradlew.bat" if os.name == "nt" else "gradlew")
         cmd = [str(gradlew), "-q", "--warning-mode", "all", "run", f"--args=check {stage.as_posix()}"]
         cwd = ARENA / "kotlin"
     else:
-        stage = workdir / "tacticas" / f"{name}.py"
+        stage = workdir / "tactics" / "py" / f"{name}.py"
         stage.parent.mkdir(parents=True, exist_ok=True)
         stage.write_text(code.rstrip() + "\n", encoding="utf-8", newline="\n")
         engine = workdir / "SNAKES.py"

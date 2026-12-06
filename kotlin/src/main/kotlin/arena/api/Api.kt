@@ -1,7 +1,7 @@
 package arena.api
 
 /*
- * The API a Kotlin tactic sees (kotlin/tactics/rules_kotlin.txt section 3). Tactic files have no package line: the arena
+ * The API a Kotlin tactic sees (tactics/kt/rules_kotlin.txt section 3). Tactic files have no package line: the arena
  * adds `package arena.tactics.<id>` and `import arena.api.*`. This file is the contract with the phone arena too
  * (IssaArcade in EmuGaMind): keep both copies identical.
  */

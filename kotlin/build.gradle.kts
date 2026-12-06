@@ -11,7 +11,7 @@ val kotlinVersion = "2.4.21"
 layout.buildDirectory.set(file(System.getProperty("user.home") + "/.snake-arena/build"))
 
 dependencies {
-    // The arena compiles tacticas/*.kt by itself (audit, compile, load, hot reload), like SNAKES.py loads .py files.
+    // The arena compiles tactics/py/*.kt by itself (audit, compile, load, hot reload), like SNAKES.py loads .py files.
     implementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:$kotlinVersion")
     testImplementation(kotlin("test"))
 }

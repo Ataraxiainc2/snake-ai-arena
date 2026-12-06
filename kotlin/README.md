@@ -1,7 +1,7 @@
 # Snake Battle Royale — Kotlin arena
 
-The same game as `SNAKES.py`, in Kotlin, for tactics written in Kotlin (`kotlin/tactics/Lab-Model_Name.kt`, rules in
-`kotlin/tactics/rules_kotlin.txt`). It runs on the PC (JVM) for simulations, tournaments and a live window, and its engine is
+The same game as `SNAKES.py`, in Kotlin, for tactics written in Kotlin (`tactics/kt/Lab-Model_Name.kt`, rules in
+`tactics/kt/rules_kotlin.txt`). It runs on the PC (JVM) for simulations, tournaments and a live window, and its engine is
 the one the phone arena (IssaArcade in EmuGaMind) is meant to use: no Android or desktop code in `arena.api` and
 `arena.engine`.
 
@@ -14,17 +14,17 @@ cd kotlin
 Or build once (`./gradlew installDist`) and call `~/.snake-arena/build/install/snake-arena-kotlin/bin/snake-arena-kotlin <command>`
 (`.bat` on Windows). Gradle runs on Java 27 (`gradle/gradle-daemon-jvm.properties`; it downloads that JDK where it is
 missing) and the classes target Java 26, the newest that Kotlin 2.4 emits and Android's d8 accepts; Gradle and Kotlin
-come with the wrapper. The entries live in `kotlin/tactics/`
-(one `Lab-Model_Name.kt` each, rules in `kotlin/tactics/rules_kotlin.txt`).
+come with the wrapper. The entries live in `tactics/kt/`
+(one `Lab-Model_Name.kt` each, rules in `tactics/kt/rules_kotlin.txt`).
 
 | Command | What it does |
 |---|---|
 | `run [--hours H] [--fps 0] [--cells 195x90] [--snakes N] [--refs] ...` | `SNAKES.py --unattended` for `.kt` tactics: rounds, learning DQN snakes in the spare slots, `kotlin/telemetry_kotlin.json` and `kotlin/q_tables_kotlin.bin` every `--save-minutes` (5), changed files reloaded, and a new game when a new file is ready (best scores carry over) |
 | `view [--human] [--refs] [--fps 15]` | live window (Swing); arrows steer your snake, `+`/`-` speed, `P` pause, `Esc` quit |
-| `check [kotlin/tactics/X.kt ...]` | audit + compile + the timing battery of `SNAKES.py --check` + a 400-snake crowd test |
+| `check [tactics/kt/X.kt ...]` | audit + compile + the timing battery of `SNAKES.py --check` + a 400-snake crowd test |
 | `bench [--snakes 400] [--cells 390x180] [--threads T] [--dqn N]` | times a real game: engine, decide phase, per tactic |
 | `parity trace.txt ...` | replays games recorded from `SNAKES.py` (below) and stops at the first difference |
-| `sync` | an empty `kotlin/tactics/Lab-Model_Name.kt` for every model of models.dev (SNAKES.py's catalog, same names) and every Python entry that has none; never touches an existing file. `run` and `view` do it at start (`--no-sync` skips it); empty files do not play |
+| `sync` | an empty `tactics/kt/Lab-Model_Name.kt` for every model of models.dev (SNAKES.py's catalog, same names) and every Python entry that has none; never touches an existing file. `run` and `view` do it at start (`--no-sync` skips it); empty files do not play |
 
 `--refs` adds the organizer's exact Kotlin ports of three Python tactics (`ref-Moonshot_AI-Kimi_K3_High`,
 `ref-Anthropic-Claude_Opus_5.5_IAN`, `ref-Anthropic-Claude_Opus_5.5_NAI`, plus `ref-Skeleton`). They are test and
@@ -33,8 +33,8 @@ benchmark material, not entries, and take no part in the code-size factor.
 ## Layout
 
 ```
+tactics/kt/                                 the entries (Lab-Model_Name.kt) and rules_kotlin.txt
 kotlin/
-  tactics/                                  the entries (Lab-Model_Name.kt) and rules_kotlin.txt
   src/main/kotlin/arena/api/Api.kt          the tactic API (SnakeTactic, Move, Enemy, Perception) — the contract
   src/main/kotlin/arena/engine/             the game: Arena (tick), Features (state vector), Body, Snake, Rules,
                                             PyRandom (CPython's Mersenne Twister), FoodRace, Brain (DQN)
@@ -46,7 +46,7 @@ kotlin/
   parity/tactics/Parity-Chaos.py            test-only tactic: exceptions, invalid moves, wall dives
 ```
 
-`kotlin/` holds only sources and `tactics/`. Everything generated goes to `~/.snake-arena/` (outside the arena
+`kotlin/` holds only sources; its entries are in `tactics/kt/`. Everything generated goes to `~/.snake-arena/` (outside the arena
 folder): the build (`build.gradle.kts`), Gradle's and Kotlin's project caches (`gradlew` passes them), compiled
 tactics cached by content (`tactics/`), `launches.log`, the one-game lock and the organizer key. The arena folder
 only gets `kotlin/telemetry_kotlin.json` (what the models read) and `kotlin/q_tables_kotlin.bin` (DQN weights and best
@@ -185,7 +185,7 @@ For comparison, the py2kt translation of the Python files in EmuGaMind measured 
 * EmuGaMind plays this arena as a catalog game, "Snake Battle Royale" (console IssaArcade). Its
   `tools/issaarcade/sync_kotlin.py --from D:\SC\PYGAMES` (or from GitHub without `--from`) copies `arena/api`,
   `arena/engine` and `arena/loader/Audit.kt` unchanged into its `:issaarcade` module and the non-empty
-  `kotlin/tactics/*.kt` into the app. Edit the engine here, never there: these sources must stay free of desktop-only
+  `tactics/kt/*.kt` into the app. Edit the engine here, never there: these sources must stay free of desktop-only
   APIs (the JVM CPU clock lives in `arena/Clock.kt` for that reason).
 * The app compiles the tactics into the APK the way `TacticLoader` does (`package arena.tactics.<id>` +
   `import arena.api.*`, the same ids) and generates the list of `Tactic()` factories; the engine is a separate module,

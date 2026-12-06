@@ -1,12 +1,14 @@
-# Checks the tactics and publishes the bundles the phone downloads: tactics-android-arm64.so (phones),
-# tactics-android-x86_64.so (emulators) and manifest.json (name, sha256 and size of each tactic and bundle).
-# Only changed tactics are checked and compiled again (the build cache is keyed by file hashes).
+# Checks the C++ tactics (tactics/cpp) and publishes the bundles the phone downloads: tactics-android-arm64.so
+# (phones), tactics-android-x86_64.so (emulators) and manifest.json (name, sha256 and size of each tactic and bundle),
+# as the release "tactics-latest". The game reads that manifest when it opens. Only changed tactics are checked and
+# compiled again (the build cache is keyed by file hashes).
 name: tactics bundle
 
 on:
   push:
     branches: [main]
-    paths: ["tactics/**", "include/**", "runtime/**", "tools/**", "engine/**", "runner/**", "loader/**"]
+    paths: ["tactics/cpp/**", "cpp/include/**", "cpp/runtime/**", "cpp/tools/**", "cpp/engine/**", "cpp/runner/**",
+            "cpp/loader/**", ".github/workflows/bundle.yml"]
   workflow_dispatch:
 
 permissions:
@@ -16,15 +18,19 @@ concurrency:
   group: bundle
   cancel-in-progress: false
 
+defaults:
+  run:
+    working-directory: cpp
+
 jobs:
   bundle:
     runs-on: ubuntu-24.04
     env:
       ANDROID_NDK_ROOT: ${{ vars.SBR_NDK || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -37,9 +43,9 @@ jobs:
 
       - uses: actions/cache@v4
         with:
-          path: build/cache
-          key: sbr-cache-${{ hashFiles('include/**', 'runtime/**', 'tools/**') }}-${{ github.sha }}
-          restore-keys: sbr-cache-${{ hashFiles('include/**', 'runtime/**', 'tools/**') }}-
+          path: cpp/build/cache
+          key: sbr-cache-${{ hashFiles('cpp/include/**', 'cpp/runtime/**', 'cpp/tools/**') }}-${{ github.sha }}
+          restore-keys: sbr-cache-${{ hashFiles('cpp/include/**', 'cpp/runtime/**', 'cpp/tools/**') }}-
 
       - name: Build the Linux runner
         run: python tools/build.py --target linux-x86_64
@@ -49,17 +55,17 @@ jobs:
 
       - name: Check the tactics (subset, compile, 216 positions, 400-snake crowd)
         run: |
-          if ! ls tactics/*.cpp >/dev/null 2>&1; then echo "no tactics yet"; exit 0; fi
+          if ! ls ../tactics/cpp/*.cpp >/dev/null 2>&1; then echo "no tactics yet"; exit 0; fi
           build/linux-x86_64/sbr check
 
       - name: Build the bundles
         run: |
-          if ! ls tactics/*.cpp >/dev/null 2>&1; then echo "no tactics yet"; exit 1; fi
+          if ! ls ../tactics/cpp/*.cpp >/dev/null 2>&1; then echo "no tactics yet"; exit 1; fi
           mkdir -p dist
-          python tools/sbr_build.py --target android-arm64 --out dist/tactics-android-arm64.so tactics
-          python tools/sbr_build.py --target android-x86_64 --out dist/tactics-android-x86_64.so tactics
+          python tools/sbr_build.py --target android-arm64 --out dist/tactics-android-arm64.so ../tactics/cpp
+          python tools/sbr_build.py --target android-x86_64 --out dist/tactics-android-x86_64.so ../tactics/cpp
           python - <<'EOF'
-          import datetime, hashlib, json, pathlib
+          import datetime, json, hashlib, pathlib
           d = pathlib.Path("dist")
           bundles = {}
           for so in sorted(d.glob("*.so")):
@@ -73,7 +79,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: tactics-bundle
-          path: dist/
+          path: cpp/dist/
 
       - name: Publish (release "tactics-latest")
         env:

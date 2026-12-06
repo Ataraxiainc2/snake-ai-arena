@@ -52,7 +52,7 @@ class AuditTest {
     @Test
     fun compileAndBytecode() {
         val dir = Files.createTempDirectory("audit").toFile()
-        val folder = File(dir, "tacticas").apply { mkdirs() }
+        val folder = File(dir, "kt").apply { mkdirs() }
         val loader = TacticLoader(folder, File(dir, "cache"))
         File(folder, "Rich.kt").writeText(
             tactic(

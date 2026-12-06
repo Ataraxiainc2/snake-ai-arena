@@ -8,7 +8,7 @@ import java.io.File
 import kotlin.random.Random
 
 /**
- * `check [kotlin/tactics/X.kt ...]`: what the arena does before a tactic plays, then the same battery as
+ * `check [tactics/kt/X.kt ...]`: what the arena does before a tactic plays, then the same battery as
  * `SNAKES.py --check` (216 random positions, both grids, every rule phase) and a crowd test (400 snakes on the
  * phone's 390 x 180 board, 0.25 ms budget). FAIL: not loaded, any error or invalid move, or a median above twice
  * the budget (those moves would be random).
@@ -21,8 +21,8 @@ object Check {
         var ok = true
         for (f in files) {
             val rel = f.path.replace('\\', '/')
-            if (!f.name.endsWith(".kt") || f.absoluteFile.parentFile?.name != "tactics" || f.absoluteFile.parentFile?.parentFile?.name != "kotlin") {
-                println("FAIL $rel: entries must be a single kotlin/tactics/<Lab-Model_Name>.kt file"); ok = false; continue
+            if (!f.name.endsWith(".kt") || f.absoluteFile.parentFile?.name != "kt" || f.absoluteFile.parentFile?.parentFile?.name != "tactics") {
+                println("FAIL $rel: entries must be a single tactics/kt/<Lab-Model_Name>.kt file"); ok = false; continue
             }
             val r = TacticLoader(f.parentFile, cache).load(f)
             val e = r.entry

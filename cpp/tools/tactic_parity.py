@@ -1,11 +1,11 @@
-"""Tactic parity: plays the same game with a C++ tactic (tactics/X.cpp) and its Kotlin original (X.kt) and compares the
+"""Tactic parity: plays the same game with a C++ tactic (../tactics/cpp/X.cpp) and its Kotlin original (X.kt) and compares the
 digest lines of `bench --fill-loaded --no-time-limit --seed S --digest N`: every snake plays that one tactic. With
 --all, one game with all the tactics together (the bundle's tactics in file name order, as the Kotlin loader).
 
-    py -3.15 tools/tactic_parity.py --kotlin <launcher> [--kotlin-tactics D:/SC/PYGAMES/kotlin/tactics]
+    py -3.15 tools/tactic_parity.py --kotlin <launcher> [--kotlin-tactics ../tactics/kt]
                                     [--only NAME ...] [--all] [--boards 400,50,20] [--first-diff]
 
-The Kotlin bench loads every .kt file in <cwd>/kotlin/tactics, so each Kotlin run gets a scratch folder holding only
+The Kotlin bench loads every .kt file in <cwd>/tactics/kt, so each Kotlin run gets a scratch folder holding only
 the files of that run. The Kotlin arena on the organizer's PC runs only with the organizer's key: pass --kotlin only
 when the organizer runs this (or allowed it).
 
@@ -91,8 +91,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sbr", default=str(ROOT / "build" / "pc" / ("sbr.exe" if os.name == "nt" else "sbr")))
     ap.add_argument("--kotlin", required=True, help="the Kotlin arena's launcher (organizer only)")
-    ap.add_argument("--kotlin-tactics", default="D:/SC/PYGAMES/kotlin/tactics")
-    ap.add_argument("--only", nargs="*", default=[], help="tactic names (file stems); default: every tactics/*.cpp")
+    ap.add_argument("--kotlin-tactics", default=str(ROOT.parent / "tactics" / "kt"))
+    ap.add_argument("--only", nargs="*", default=[], help="tactic names (file stems); default: every tactics/cpp/*.cpp")
     ap.add_argument("--all", action="store_true", help="one game with all the tactics together instead")
     ap.add_argument("--boards", default="400,50,20")
     ap.add_argument("--seed", default="7")
@@ -102,18 +102,18 @@ def main() -> int:
     ap.add_argument("--work", default=str(Path(tempfile.gettempdir()) / "sbr_tactic_parity"))
     a = ap.parse_args()
     work = Path(a.work)
-    names = a.only or sorted((f.stem for f in (ROOT / "tactics").glob("*.cpp")))
+    names = a.only or sorted((f.stem for f in (ROOT.parent / "tactics" / "cpp").glob("*.cpp")))
     groups = [("all %d together" % len(names), names)] if a.all else [(n, [n]) for n in names]
     bad = 0
     for label, group in groups:
         key = "_all" if a.all else group[0]
         folder = work / key
         shutil.rmtree(folder, ignore_errors=True)
-        (folder / "kotlin" / "tactics").mkdir(parents=True)
+        (folder / "tactics" / "kt").mkdir(parents=True)
         for n in group:
-            shutil.copyfile(Path(a.kotlin_tactics) / f"{n}.kt", folder / "kotlin" / "tactics" / f"{n}.kt")
+            shutil.copyfile(Path(a.kotlin_tactics) / f"{n}.kt", folder / "tactics" / "kt" / f"{n}.kt")
         bundle = folder / "tactics.dll"
-        if not build_bundle([ROOT / "tactics" / f"{n}.cpp" for n in group], bundle):
+        if not build_bundle([ROOT.parent / "tactics" / "cpp" / f"{n}.cpp" for n in group], bundle):
             bad += 1
             continue
         for b in a.boards.split(","):

@@ -3,7 +3,7 @@ name: Check tactic
 on:
   pull_request:
   push:
-    paths: ["tacticas/**", "SNAKES.py", "kotlin/**", ".github/workflows/check-tactic.yml"]
+    paths: ["tactics/**", "SNAKES.py", "kotlin/**", "cpp/**", ".github/workflows/check-tactic.yml"]
 
 permissions:
   contents: read
@@ -29,32 +29,37 @@ jobs:
           THIS_REPO: ${{ github.repository }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
-            # a push checks everything
+            # a push checks every Python and Kotlin entry; C++ entries are checked by bundle.yml before it publishes
             echo "py=all" >> "$GITHUB_OUTPUT"; echo "kt=all" >> "$GITHUB_OUTPUT"; exit 0
           fi
           changed=$(git diff --name-only --diff-filter=AMR "origin/$BASE...HEAD")
           printf 'Changed files:\n%s\n' "$changed"
           if [ "$HEAD_REPO" != "$THIS_REPO" ]; then
-            bad=$(printf '%s\n' "$changed" | grep -v -E '^(tacticas/[A-Za-z0-9._-]+\.py|kotlin/tactics/[A-Za-z0-9._-]+\.kt)$' || true)
+            bad=$(printf '%s\n' "$changed" | grep -v -E '^(tactics/py/[A-Za-z0-9._-]+\.py|tactics/kt/[A-Za-z0-9._-]+\.kt|tactics/cpp/[A-Za-z0-9._-]+\.cpp)$' || true)
             if [ -n "$bad" ]; then
-              echo "::error::A submission may only add or change tacticas/Lab-Model_Name.py or kotlin/tactics/Lab-Model_Name.kt (letters, digits, . _ - only)."
+              echo "::error::A submission may only add or change tactics/py/Lab-Model_Name.py, tactics/kt/Lab-Model_Name.kt or tactics/cpp/Lab-Model_Name.cpp (letters, digits, . _ - only)."
               exit 1
             fi
           fi
-          py=$(printf '%s\n' "$changed" | grep -E '^tacticas/[A-Za-z0-9._-]+\.py$' | tr '\n' ' ' || true)
-          kt=$(printf '%s\n' "$changed" | grep -E '^kotlin/tactics/[A-Za-z0-9._-]+\.kt$' | tr '\n' ' ' || true)
-          if printf '%s\n' "$changed" | grep -v '^kotlin/tactics/' | grep -q -E '^(SNAKES\.py|kotlin/)'; then
+          py=$(printf '%s\n' "$changed" | grep -E '^tactics/py/[A-Za-z0-9._-]+\.py$' | tr '\n' ' ' || true)
+          kt=$(printf '%s\n' "$changed" | grep -E '^tactics/kt/[A-Za-z0-9._-]+\.kt$' | tr '\n' ' ' || true)
+          if printf '%s\n' "$changed" | grep -v '^tactics/kt/' | grep -q -E '^(SNAKES\.py|kotlin/)'; then
             [ -z "$py" ] && py=all; [ -z "$kt" ] && kt=all
+          fi
+          cpp=$(printf '%s\n' "$changed" | grep -E '^tactics/cpp/[A-Za-z0-9._-]+\.cpp$' | sed 's#^#../#' | tr '\n' ' ' || true)
+          if printf '%s\n' "$changed" | grep -q -E '^(cpp/|tactics/cpp/rules_cpp\.txt$)'; then
+            cpp=all
           fi
           echo "py=$py" >> "$GITHUB_OUTPUT"
           echo "kt=$kt" >> "$GITHUB_OUTPUT"
+          echo "cpp=$cpp" >> "$GITHUB_OUTPUT"
       - name: Install torch (only if a checked tactic imports it)
         if: steps.files.outputs.py != ''
         shell: bash
         env:
           FILES: ${{ steps.files.outputs.py }}
         run: |
-          [ "$FILES" = all ] && FILES=$(ls tacticas/*.py | tr '\n' ' ')
+          [ "$FILES" = all ] && FILES=$(ls tactics/py/*.py | tr '\n' ' ')
           if grep -l -E '^\s*(import|from)\s+torch' $FILES >/dev/null 2>&1; then
             pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
           fi
@@ -87,3 +92,22 @@ jobs:
         run: |
           [ "$FILES" = all ] && FILES=""
           "$HOME/.snake-arena/build/install/snake-arena-kotlin/bin/snake-arena-kotlin" check $FILES
+      - name: Build the C++ runner
+        if: steps.files.outputs.cpp != ''
+        working-directory: cpp
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build clang
+          python tools/build.py --target linux-x86_64
+      - name: C++ checker test (rejected and contained samples)
+        if: steps.files.outputs.cpp == 'all'
+        working-directory: cpp
+        run: python tests/test_checker.py --sbr build/linux-x86_64/sbr
+      - name: Safe-subset check, compile and timing battery (C++)
+        if: steps.files.outputs.cpp != ''
+        working-directory: cpp
+        shell: bash
+        env:
+          FILES: ${{ steps.files.outputs.cpp }}
+        run: |
+          [ "$FILES" = all ] && FILES=""
+          build/linux-x86_64/sbr check $FILES

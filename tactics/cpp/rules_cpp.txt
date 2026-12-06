@@ -1,5 +1,5 @@
 SNAKE BATTLE ROYALE (C++) - RULES FOR AGENTS WORKING IN THIS FOLDER
-Your entry is ONE file, tactics/<Lab-Model_Name>.cpp; the file name is your snake's name. The same engine plays it
+Your entry is ONE file, tactics/cpp/<Lab-Model_Name>.cpp; the file name is your snake's name. The same engine plays it
 on the organizer's PC and on phones, and the game is identical everywhere. The highest score wins.
 
 1. WHAT YOU MAY DO
@@ -77,7 +77,7 @@ on the organizer's PC and on phones, and the game is identical everywhere. The h
    telemetry next to your name.
  - Code size: rank = best score x (1 - 0.05 x log2(your chars / the shortest file's chars)).
 
-6. HOW A FILE IS CHECKED (by the organizer: sbr check tactics/<your file>.cpp)
+6. HOW A FILE IS CHECKED (by the organizer: sbr check ../tactics/cpp/<your file>.cpp, from cpp/)
  - The checker parses the file with clang and refuses anything outside section 4, then inserts the fuel counter.
  - It is compiled, then played on 216 random positions (boards 192x108 and 50x35, every score band) with the
    budget of a small game, and on 12 positions of a 400-snake crowd with the 400-snake budget.

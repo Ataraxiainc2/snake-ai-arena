@@ -31,7 +31,7 @@ import sbr_build  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 MAGIC = b"ISSAGDR1"
 # Where the tactics workflow publishes (.github/workflows/bundle.yml); the repository does not exist yet.
-DEFAULT_MANIFEST = "https://github.com/Ataraxiainc2/Snake_Battle_Royale/releases/download/tactics-latest/manifest.json"
+DEFAULT_MANIFEST = "https://github.com/Ataraxiainc2/snake-ai-arena/releases/download/tactics-latest/manifest.json"
 
 
 def commit() -> str:
@@ -87,7 +87,7 @@ def main(argv) -> int:
     name = "tactics-android-arm64.so" if a.target == "android-arm64" else "tactics" + ext
     bundles = ROOT / "build" / "bundles" / ("" if a.target == "pc" else a.target)
     bundle = bundles / name
-    if sbr_build.build([ROOT / "tactics"], a.target, bundle, ROOT / "build" / "cache", os.cpu_count() or 4) != 0:
+    if sbr_build.build([ROOT.parent / "tactics" / "cpp"], a.target, bundle, ROOT / "build" / "cache", os.cpu_count() or 4) != 0:
         return 1
     files = {
         "game.cfg": f"# Snake Battle Royale\nbundle={name}\nmanifest_url={a.manifest_url}\n".encode(),

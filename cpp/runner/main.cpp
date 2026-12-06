@@ -7,7 +7,7 @@
 
 static const char* USAGE = R"(Snake Battle Royale - C++ arena (same game as SNAKES.py and the Kotlin arena)
 
-  check [tactics/X.cpp ...]   check, compile and test tactic files (all of tactics/ when none is given):
+  check [FILE.cpp ...]        check, compile and test tactic files (all of ../tactics/cpp/ when none is given):
                               the safe-subset checker, then 216 random positions and a 400-snake crowd
   run   [--hours H | --ticks N] [--round-minutes M] [--snakes N] [--foods N] [--cells WxH] [--fps F (0 = max)]
         [--threads T] [--fuel F] [--seed S] [--refs] [--ref-copies K] [--no-dqn] [--save-minutes M]

@@ -1,5 +1,17 @@
 # Hand-off: phase 3 done (the ROM on ISSAGAMDROID); DAN's three 400-snake rounds and round 4 in
 
+## Where it lives (2026-12-05)
+
+This folder is `cpp/` of snake-ai-arena (github.com/Ataraxiainc2/snake-ai-arena, on this PC `D:\SC\PYGAMES`), with its
+history; it was `D:\SC\ISSAGAMES\Snake_Battle_Royale` until then. Every entry of the three arenas lives under
+`../tactics/`: `py/`, `kt/` and `cpp/` (the 19 C++ tactics and `rules_cpp.txt`); the short chat rules are
+`../tools/rules_chat_cpp.txt`. Run the tools from `cpp/`. `.github/workflows/bundle.yml` (repository root) publishes the
+release `tactics-latest`, the manifest URL `tools/make_rom.py` writes into the ROM. Paths below written before the
+move (`tactics/X.cpp`) mean `../tactics/cpp/X.cpp` now.
+
+On this PC a freshly built `build/pc/sbr.exe` may be refused by Windows when its `check` links a bundle (LNK1104 on a
+`lnk{...}.tmp` in Temp); Python and Ninja link fine, and the same command works once Windows trusts the executable.
+
 ## State (phase 3, 2026-12-05)
 
 The game is a ROM for EmuGaMind's console ISSAGAMDROID (`cores/159_ISSAGAMDROID`, ABI in `game/gamdroid.h`, a copy of

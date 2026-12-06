@@ -47,7 +47,7 @@ def main():
     tactics, labels = [], []
     for k in range(a.copies):
         for n in names:
-            path = os.path.join(ARENA, "tacticas", n + ".py")
+            path = os.path.join(ARENA, "tactics", "py", n + ".py")
             if not os.path.exists(path):  # test-only tactics (Parity-Chaos)
                 path = os.path.join(HERE, "tactics", n + ".py")
             t, reason = SNAKES.load_tactic_file(path)

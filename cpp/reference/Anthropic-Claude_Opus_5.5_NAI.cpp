@@ -1,4 +1,4 @@
-// Reference port (organizer's, not an entry) of tacticas/Anthropic-Claude_Opus_5.5_NAI.py, move for move as the
+// Reference port (organizer's, not an entry) of tactics/py/Anthropic-Claude_Opus_5.5_NAI.py, move for move as the
 // Kotlin arena's arena/reference/Reference.kt (OpusNai). Written in the safe subset; plays as "ref-<file name>".
 #include "snake_api.h"
 

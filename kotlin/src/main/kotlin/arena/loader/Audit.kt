@@ -4,7 +4,7 @@ import java.io.ByteArrayInputStream
 import java.io.DataInputStream
 
 /**
- * The anti-cheat audit of a Kotlin tactic (kotlin/tactics/rules_kotlin.txt section 4), in two layers:
+ * The anti-cheat audit of a Kotlin tactic (tactics/kt/rules_kotlin.txt section 4), in two layers:
  *  - source: what the rules forbid by name (imports outside kotlin.math/random/collections, java./android./... names,
  *    System, Thread, reflection, printing, top-level or object vars, ...), on the code without comments and strings;
  *  - bytecode: every class the compiled tactic refers to must be its own, the arena's API, the Kotlin standard library

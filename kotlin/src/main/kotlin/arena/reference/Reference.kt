@@ -5,7 +5,7 @@ import arena.api.Perception
 import arena.api.SnakeTactic
 
 /*
- * Exact Kotlin ports of three Python tactics from tacticas/ (same decisions on the same board, ties included), used
+ * Exact Kotlin ports of three Python tactics from tactics/py/ (same decisions on the same board, ties included), used
  * to replay whole games against SNAKES.py (kotlin/parity) and as realistic load for benchmarks. They are the
  * organizer's ports, not entries: in the Kotlin arena they play as "ref-<file name>".
  *
@@ -131,7 +131,7 @@ abstract class FloodTactic : SnakeTactic {
     }
 }
 
-/** tacticas/Moonshot_AI-Kimi_K3_High.py */
+/** tactics/py/Moonshot_AI-Kimi_K3_High.py */
 class KimiK3High : FloodTactic() {
     override fun decide(p: Perception): Int {
         setUp(p)
@@ -171,7 +171,7 @@ class KimiK3High : FloodTactic() {
     }
 }
 
-/** tacticas/Anthropic-Claude_Opus_5.5_IAN.py */
+/** tactics/py/Anthropic-Claude_Opus_5.5_IAN.py */
 class OpusIan : FloodTactic() {
     override fun decide(p: Perception): Int {
         setUp(p)
@@ -207,7 +207,7 @@ class OpusIan : FloodTactic() {
     }
 }
 
-/** tacticas/Anthropic-Claude_Opus_5.5_NAI.py */
+/** tactics/py/Anthropic-Claude_Opus_5.5_NAI.py */
 class OpusNai : FloodTactic() {
     private var own = IntArray(0)
     private var og = 0
@@ -288,7 +288,7 @@ class ParityChaos : SnakeTactic {
     }
 }
 
-/** kotlin/tactics/rules_kotlin.txt, the skeleton: the first move onto a cell with no body (valid, not strong). */
+/** tactics/kt/rules_kotlin.txt, the skeleton: the first move onto a cell with no body (valid, not strong). */
 class Skeleton : SnakeTactic {
     override fun decide(p: Perception): Int {
         val hd = p.myBody[0]

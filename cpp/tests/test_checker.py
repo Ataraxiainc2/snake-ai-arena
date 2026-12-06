@@ -1,7 +1,7 @@
 """Checker test: every file in tests/bad_tactics/rejected must be refused by the checker for the reason its
 `// expect:` line names; every file in tests/bad_tactics/contained passes the checker but must be stopped at run time
-(`sbr check` reports the expected fault); the reference ports, the tactics in tactics/ and the example of
-tactics/rules_cpp.txt must pass; and in a real game a tactic that never
+(`sbr check` reports the expected fault); the reference ports, the tactics in ../tactics/cpp/ and the example of
+../tactics/cpp/rules_cpp.txt must pass; and in a real game a tactic that never
 returns is cut off at its fuel budget and loses only its turn.
 
     py -3.15 tests/test_checker.py [--sbr build/pc/sbr.exe]
@@ -55,9 +55,9 @@ def main() -> int:
             if not ok:
                 failures.append(f"{f.name}: wanted FAIL with '{want}', got {b}")
 
-        refs = sorted((ROOT / "reference").glob("*.cpp")) + sorted((ROOT / "tactics").glob("*.cpp"))
-        # the one example tactic of tactics/rules_cpp.txt (section 8, to the end of the file)
-        rules = (ROOT / "tactics" / "rules_cpp.txt").read_text(encoding="utf-8")
+        refs = sorted((ROOT / "reference").glob("*.cpp")) + sorted((ROOT.parent / "tactics" / "cpp").glob("*.cpp"))
+        # the one example tactic of ../tactics/cpp/rules_cpp.txt (section 8, to the end of the file)
+        rules = (ROOT.parent / "tactics" / "cpp" / "rules_cpp.txt").read_text(encoding="utf-8")
         example = Path(cache) / "Rules_Example.cpp"
         example.write_text(rules.split("8. ONE COMPLETE EXAMPLE", 1)[1].split("\n", 1)[1], encoding="utf-8")
         refs.append(example)

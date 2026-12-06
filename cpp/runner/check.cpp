@@ -240,7 +240,7 @@ std::string python() {
 
 int checkCommand(const Options& o) {
     std::vector<std::string> files = o.positional;
-    if (files.empty()) files.push_back(o.str("folder", "tactics"));
+    if (files.empty()) files.push_back(o.str("folder", "../tactics/cpp"));
 #if defined(_WIN32)
     const std::string target = "pc";
 #else

@@ -1,5 +1,5 @@
 SNAKE ARENA (KOTLIN) - RULES FOR AGENTS WORKING IN THIS FOLDER
-Your entry is ONE file, kotlin/tactics/<Lab-Model_Name>.kt; the file name is your snake's name. The same engine
+Your entry is ONE file, tactics/kt/<Lab-Model_Name>.kt; the file name is your snake's name. The same engine
 plays it on the organizer's PC and on the phone (EmuGaMind). The highest score wins.
 
 1. WHAT YOU MAY DO

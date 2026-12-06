@@ -3,7 +3,7 @@ SNAKES.py — Snake Battle Royale AI Arena & Reinforcement Learning Lab
 =====================================================================
 Single-file unified engine containing:
   - Section 1: Configuration, Constants, Hyperparameters & Trilingual Localization (EN_US, ES_LA, PT_BR)
-  - Section 2: Automated AI Model Catalog Synchronizer (`tacticas/Lab-Model_Name.py`)
+  - Section 2: Automated AI Model Catalog Synchronizer (`tactics/py/Lab-Model_Name.py`)
   - Section 3: Anti-Cheat AST Sandbox & External LLM Tactic Loader
   - Section 4: Hybrid Deep Reinforcement Learning (Double DQN + Target Net + Shared Replay Buffer)
   - Section 5: Game Entities, 16-D State Vector & Progressive Rules (100 / 200 / 300 pts)
@@ -34,7 +34,7 @@ from collections import defaultdict, deque
 
 
 def check_tactics(paths):
-    """`python SNAKES.py --check [tacticas/X.py ...]`: the same AST audit the game applies, then 216 random
+    """`python SNAKES.py --check [tactics/py/X.py ...]`: the same AST audit the game applies, then 216 random
     positions (both grid sizes, every rule phase) counting errors, invalid moves and time. Runs before
     pygame/torch are imported, so it also works on a bare Python (e.g. the GitHub pull-request check).
     The audit is a filter, not a sandbox: only run strangers' files after this check, ideally on GitHub."""
@@ -87,8 +87,8 @@ def check_tactics(paths):
 
     def check(path):
         rel = os.path.relpath(os.path.abspath(path), root).replace(os.sep, "/")
-        if not (rel.startswith("tacticas/") and rel.endswith(".py") and rel.count("/") == 1):
-            return False, f"{rel}: entries must be a single tacticas/<Lab-Model_Name>.py file"
+        if not (rel.startswith("tactics/py/") and rel.endswith(".py") and rel.count("/") == 2):
+            return False, f"{rel}: entries must be a single tactics/py/<Lab-Model_Name>.py file"
         src = open(path, encoding="utf-8").read()
         if not src.strip():
             return False, f"{rel}: empty file"
@@ -128,7 +128,7 @@ def check_tactics(paths):
             return False, line + "  FAIL median above 15 ms"
         return True, line + ("  WARNING: p99 above 15 ms (slow turns become random moves)" if p99 > 15.0 else "")
 
-    folder = os.path.join(root, "tacticas")
+    folder = os.path.join(root, "tactics", "py")
     files = paths or sorted(os.path.join(folder, f) for f in os.listdir(folder)
                             if f.endswith(".py") and os.path.getsize(os.path.join(folder, f)) > 0)
     ok = True
@@ -163,9 +163,9 @@ def _quiet_ctrl_c(kind, value, tb):
 
 
 if __name__ == "__main__":
-    os.chdir(os.path.dirname(os.path.abspath(__file__)))  # tacticas/, sounds and outputs live next to this file
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))  # tactics/py/, sounds and outputs live next to this file
     sys.excepthook = _quiet_ctrl_c
-sys.dont_write_bytecode = True  # loading tactics must not leave __pycache__ folders in tacticas/
+sys.dont_write_bytecode = True  # loading tactics must not leave __pycache__ folders in tactics/py/
 torch.set_num_threads(1)  # the DQN nets are tiny: extra threads only compete with the tactics for CPU
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
@@ -263,7 +263,7 @@ def count_tactic_files(folder=None):
                    and f not in SUSPENDED_TACTICS and os.path.getsize(os.path.join(folder, f)) > 0)
     except OSError:
         return 0
-TACTICS_FOLDER = "tacticas"
+TACTICS_FOLDER = "tactics/py"
 MODELS_DEV_URL = "https://models.dev/api.json"
 LOCAL_PRICES_FALLBACK = os.environ.get("SNAKES_PRICES_JSON", "")  # optional offline model catalog
 
@@ -415,7 +415,7 @@ def cycle_language():
 
 
 # ==============================================================================
-# SECTION 2: AUTOMATED AI MODEL CATALOG SYNCHRONIZER (tacticas/Lab-Model.py)
+# SECTION 2: AUTOMATED AI MODEL CATALOG SYNCHRONIZER (tactics/py/Lab-Model.py)
 # ==============================================================================
 EXCLUDED_MODEL_REGEX = re.compile(
     r"embed|whisper|tts|audio|speech|moderation|rerank|image|dall-?e|imagen|veo|sora|"
@@ -430,7 +430,7 @@ def _clean_filename_token(text):
     return re.sub(r"_+", "_", cleaned).strip("_")
 
 
-# Names v2 (2026-10-24): Lab-Model[_Effort][_TAG], the lab in one word (see tacticas/rules.txt). Kotlin: arena/Catalog.kt.
+# Names v2 (2026-10-24): Lab-Model[_Effort][_TAG], the lab in one word (see tactics/py/rules.txt). Kotlin: arena/Catalog.kt.
 LAB_BRANDS = {"liquid": "LiquidAI"}
 # Model families and the lab that makes them, for a lab that also serves other labs' models; the first match wins.
 MODEL_MAKERS = [(re.compile(rx, re.IGNORECASE), lab) for rx, lab in (
@@ -465,7 +465,7 @@ def sync_model_catalog_files(folder=TACTICS_FOLDER):
     """
     Fetches the up-to-date catalog of AI providers and text models from https://models.dev/api.json
     (with an optional offline fallback file named by $SNAKES_PRICES_JSON) and ensures that every model has a
-    `Lab-Model_Name.py` file in `tacticas/`.
+    `Lab-Model_Name.py` file in `tactics/py/`.
     - Newly discovered models are created as empty 0-byte `.py` files ready to be filled.
     - Existing `.py` files (whether empty or already implemented) are NEVER overwritten.
     """
@@ -561,7 +561,7 @@ FORBIDDEN_CALLS = {'eval', 'exec', 'compile', 'globals', 'locals', 'getattr', 's
 
 class AntiCheatAuditor:
     """
-    Statically audits the Abstract Syntax Tree (AST) of every non-empty file in `tacticas/`
+    Statically audits the Abstract Syntax Tree (AST) of every non-empty file in `tactics/py/`
     to guarantee no LLM reads rival files, mutates the game engine, or runs forbidden calls.
     """
     @staticmethod
@@ -671,7 +671,7 @@ def apply_code_factors(tactics):
 def load_external_tactics(folder=TACTICS_FOLDER, sync=True):
     """
     Synchronizes the model catalog (optional) and loads all non-empty, AST-verified tactic files from
-    `tacticas/`. Supports English (`MODEL_NAME`, `create_agent`, `decide_action`) and Spanish
+    `tactics/py/`. Supports English (`MODEL_NAME`, `create_agent`, `decide_action`) and Spanish
     (`NOMBRE_MODELO`, `crear_agente`, `decidir_accion`) entry points.
     """
     if sync:
@@ -1801,7 +1801,7 @@ class Game:
         dqn = [s for s in self.snakes if not s.es_usuario and not s.external_tactic]
         dqn_deaths = count(l["cause"] for s in dqn for l in s.lives if l["cause"] != "episode_reset")
         data = {
-            "readme": ("Compact referee summary for competitors (rules: tacticas/rules.txt). "
+            "readme": ("Compact referee summary for competitors (rules: tactics/py/rules.txt). "
                        "ranking rows = [rank, name, ranking_score, max_score, code_chars, code_factor, type]; "
                        "ranking_score = max_score * code_factor. llm.<name>: max/now score, len = body length, "
                        "deaths by cause (self, wall, enemy, starvation = no food for STARVATION_TURNS), death_score_phase = score when dying, killed_by/kills, ms = decision time "
@@ -2595,13 +2595,13 @@ def run_headless_evaluation(lr, hidden_size, gamma, imitation_rate, episodes=2, 
 # UNATTENDED TOURNAMENT MODE (no window, capped speed, low priority) + INTEGRITY MONITOR
 # ==============================================================================
 GAME_OUTPUT_FILES = {"game_analysis_report.txt", TELEMETRY_FILE, "q_tables.pkl", TELEMETRY_FILE + ".tmp",
-                     # written by the Kotlin arena (kotlin/, same game for kotlin/tactics/*.kt)
+                     # written by the Kotlin arena (kotlin/, same game for tactics/kt/*.kt)
                      "kotlin/telemetry_kotlin.json", "kotlin/telemetry_kotlin.json.tmp",
                      "kotlin/q_tables_kotlin.bin", "kotlin/q_tables_kotlin.bin.tmp",
                      # the phone's telemetry (EmuGaMind), copied by the Kotlin arena's phone-telemetry command
                      "kotlin/telemetry_phone.json", "kotlin/telemetry_phone.json.tmp"}
 # Build output of the Kotlin arena (Gradle, compiled tactics): not watched
-UNWATCHED_DIRS = {"kotlin/build", "kotlin/.gradle", "kotlin/.kotlin"}
+UNWATCHED_DIRS = {"kotlin/build", "kotlin/.gradle", "kotlin/.kotlin", "cpp/build"}
 
 
 class IntegrityMonitor:
@@ -2671,7 +2671,8 @@ class IntegrityMonitor:
             old = self.files.get(rel)
             if old is None:
                 if (rel.startswith(TACTICS_FOLDER + "/") and rel.endswith(".py")) or (
-                        rel.startswith("kotlin/tactics/") and rel.endswith(".kt")):
+                        rel.startswith("tactics/kt/") and rel.endswith(".kt")) or (
+                        rel.startswith("tactics/cpp/") and rel.endswith(".cpp")):
                     self._log("new_tactic_file" if size else "new_empty_template", rel, f"{size} bytes")
                 else:
                     self._log("ALERT_UNEXPECTED_FILE", rel, f"{size} bytes")
