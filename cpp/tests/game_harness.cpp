@@ -205,7 +205,33 @@ int main(int argc, char** argv) {
     // each match frame's time (the game's frame call: drawing and the turns' bookkeeping), whole board and follow apart
     std::vector<double> frameMs[2];
     bool following = false;
+    // HARNESS_STATE=1: a save state a third of the way into the match, loaded back two thirds in (pictured both times:
+    // the restored board is the saved one), and a damaged state refused
+    const bool stateTest = std::getenv("HARNESS_STATE") && std::string(std::getenv("HARNESS_STATE")) == "1";
+    const int saveAt = play + seconds * fps / 3, loadAt = play + 2 * seconds * fps / 3;
+    std::vector<uint8_t> state;
+    int savedFrame = -1;
     for (int frame = 0; frame <= end + 150 + tail; frame++) {
+        if (stateTest && frame >= saveAt && savedFrame < 0 && frame < loadAt) {
+            // a save can wait a frame or two (the pause between episodes): retry until it is taken
+            size_t n = g->state_size(game);
+            if (n > 0) {
+                state.resize(n);
+                size_t written = g->save_state(game, state.data(), n);
+                if (written == n) {
+                    savedFrame = frame;
+                    writePpm(frames + "/state_saved.ppm", px, g->width, g->height);
+                    std::printf("state: %zu bytes saved at frame %d\n", n, frame);
+                }
+            }
+        }
+        if (stateTest && frame == loadAt) {
+            uint8_t junk[16] = {1, 2, 3};
+            int refused = g->load_state(game, junk, sizeof junk);
+            int loaded = savedFrame >= 0 ? g->load_state(game, state.data(), state.size()) : 0;
+            std::printf("state: damaged one %s; saved one %s at frame %d\n", refused ? "LOADED (wrong)" : "refused",
+                        loaded ? "loaded" : "NOT LOADED", frame);
+        }
         in.buttons[0] = 0;
         for (auto& p : presses)
             if (p.frame == frame) in.buttons[0] = p.buttons;
@@ -217,12 +243,27 @@ int main(int argc, char** argv) {
         g->frame(game, &in, &f);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         if (frame > play + 5 * fps && frame < end) frameMs[following].push_back(ms);
+        if (stateTest && (frame == loadAt + 1 || frame == loadAt + 3 * fps))
+            writePpm(frames + (frame == loadAt + 1 ? "/state_loaded.ppm" : "/state_after.ppm"), px, g->width, g->height);
         for (auto& s2 : shots)
             if (s2.first == frame) writePpm(frames + "/" + s2.second + ".ppm", px, g->width, g->height);
         next += std::chrono::microseconds(1000000 / fps);
         std::this_thread::sleep_until(next);
     }
     g->destroy(game);
+    if (stateTest && savedFrame >= 0) {
+        // EmuGaMind's "continue": the state goes into a game just opened, before its first frame
+        void* fresh = g->create(&host);
+        int loaded = fresh ? g->load_state(fresh, state.data(), state.size()) : 0;
+        gd_input none{};
+        for (int frame = 0; fresh && frame < 8 * fps; frame++) {
+            g->frame(fresh, &none, &f);
+            std::this_thread::sleep_for(std::chrono::microseconds(1000000 / fps));
+        }
+        writePpm(frames + "/state_fresh.ppm", px, g->width, g->height);
+        std::printf("state: into a game just opened %s\n", loaded ? "loaded" : "NOT LOADED");
+        if (fresh) g->destroy(fresh);
+    }
     const char* view[2] = {"whole board", "follow camera"};
     for (int k = 0; k < 2; k++) {
         auto& v = frameMs[k];

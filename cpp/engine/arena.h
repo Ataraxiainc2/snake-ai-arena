@@ -20,6 +20,7 @@
 #include "py_random.h"
 #include "rules.h"
 #include "snake.h"
+#include "state_io.h"
 #include "workers.h"
 
 namespace sbr {
@@ -45,6 +46,35 @@ struct ArenaConfig {
     std::function<int64_t()> callClock;  // times each call (statistics only); default steady_clock
 };
 
+// A save state's board, between two turns: what each snake is and has done, the food, the turn and the random
+// stream. What a turn computes again (the grids, the tactics' views) is not kept, nor the tactics' own memory: a
+// restored tactic starts fresh from the board it finds.
+struct SavedSnake {
+    std::string name;
+    int kind = 0;
+    std::vector<int> body;
+    int hx = 0, hy = 0, dir = 0, score = 0, maxScore = 0, episodeBest = 0, gameBest = 0, lastTail = 0;
+    int turnsWithoutFood = 0, lifeFoods = 0;
+    bool alive = true, warning = false, selfOn = false, diedLastStep = false;
+    std::string deathCode, killer, firstError;
+    int64_t warningEnd = 0, flashUntil = 0, steps = 0, lifeStartTurn = 0, foodsEaten = 0;
+    double lastReward = 0, epsilon = 1.0;
+    std::vector<Life> lives;
+    Milestones milestones;
+    int64_t decCount = 0, decOver = 0, timeouts = 0, exceptions = 0, invalid = 0, fuelSum = 0, fuelMax = 0;
+    double decSumMs = 0, decMaxMs = 0;
+};
+
+struct SavedArena {
+    int width = 0, height = 0, foodsWanted = 0, humans = 0;
+    int64_t frame = 0, deathsTotal = 0;
+    int episode = 0;
+    std::vector<uint8_t> rng;
+    std::vector<int> foods;
+    std::vector<char> fallen;
+    std::vector<SavedSnake> snakes;
+};
+
 class Arena {
 public:
     Arena(const ArenaConfig& cfg, const std::vector<TacticEntry*>& tactics, Brain* brain = nullptr);
@@ -62,6 +92,12 @@ public:
         cutoff = Rules::CUTOFF_FACTOR * perCall;
         if (nanos > 0) budget = nanos;
     }
+
+    // Save states, between two ticks only. readState checks a state without an arena; applyState puts it back into
+    // an arena built with the same size, snakes and humans (false, and nothing changed, when it does not fit).
+    void writeState(StateWriter& w) const;
+    static bool readState(StateReader& r, SavedArena& out);
+    bool applyState(const SavedArena& s);
 
     // Hot reload: a new instance for every snake whose entry's implementation changed.
     void refreshTactics();

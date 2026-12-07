@@ -15,13 +15,24 @@ On this PC a freshly built `build/pc/sbr.exe` may be refused by Windows when its
 ## State (phase 3, 2026-12-05)
 
 The game is a ROM for EmuGaMind's console ISSAGAMDROID (`cores/159_ISSAGAMDROID`, ABI in `game/gamdroid.h`, a copy of
-the core's `src/gamdroid.h`, ABI 4 since 2026-12-07: games may make sound; Snake has none yet). `py -3.15 tools/make_rom.py`
+the core's `src/gamdroid.h`, ABI 4 since 2026-12-07: games may make sound, Snake has none yet, and write save states). `py -3.15 tools/make_rom.py`
 builds `build/rom/snake_battle_royale.gdr` and the published `.7z` (the .gdr alone, LZMA2 at its strongest, ~0.4 MB):
 `game.so`
 (engine + loader + screens, stripped, only `gamdroid_game` exported), the offline tactics bundle
 `tactics/tactics-android-arm64.so`, its `tactics/manifest.json` (sha256, `built` UTC) and `game.cfg` (bundle name,
 manifest URL). `--target pc` stages the same files in `build/rom/pc/` for `tests/game_harness.cpp`
-(`build/pc/game_harness.exe <rom dir> <work dir> [snakes] [humans] [seconds]`, writes PPM screens).
+(`build/pc/game_harness.exe <rom dir> <work dir> [snakes] [humans] [seconds]`, writes PPM screens; give it a work dir under
+`build/`, such as `build/test/state`: in the Windows Temp folder it stops before creating its folders).
+
+Save states (EmuGaMind's save and load in the pause menu, 2026-12-07): `snake_game.cpp` writes the setup and, while a
+match is played, `Match::writeState` (seed, clocks, episodes, each snake's tactic name, `Arena::writeState`,
+`Brain::writeState`; bytes through `engine/state_io.h`). Kept: bodies, food, scores, lives, milestones, the random
+stream, both networks and Adam's moments. Not kept: the replay buffer (refills in seconds) and each tactic's own
+memory (a restored tactic starts fresh). In the wait between episodes (inside a turn) the state is the copy the game
+thread keeps every 30 turns; while a match prepares it is the setup's. Loading replaces the match on screen without
+recording it; the restored match counts down and goes on. `HARNESS_STATE=1` makes the harness save a third into the
+match, load two thirds in (`state_saved/loaded/after.ppm`), refuse a damaged state and load into a game just opened
+(`state_fresh.ppm`).
 
 | File | What |
 |---|---|

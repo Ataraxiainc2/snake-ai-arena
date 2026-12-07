@@ -21,10 +21,14 @@ void Settings::boardSize(int board, int& w, int& h) {
 double Settings::foodPerSnake(int food) { return food == SCARCE ? 0.4 : food == PLENTY ? 1.6 : 0.8; }
 
 Settings Settings::load(const std::string& file) {
-    Settings s;
     bool ok = false;
     Json j = Json::parse(readFile(file), &ok);
-    if (!ok || j.type != Json::OBJECT) return s;
+    return ok ? fromJson(j) : Settings();
+}
+
+Settings Settings::fromJson(const Json& j) {
+    Settings s;
+    if (j.type != Json::OBJECT) return s;
     s.humans = std::clamp(int(j.num("humans", s.humans)), 0, 4);
     int n = int(j.num("snakes", 0));
     if (std::find(SNAKE_CHOICES.begin(), SNAKE_CHOICES.end(), n) != SNAKE_CHOICES.end()) s.snakes = n;
@@ -44,7 +48,9 @@ Settings Settings::load(const std::string& file) {
     return s;
 }
 
-bool Settings::save(const std::string& file) const {
+bool Settings::save(const std::string& file) const { return writeFile(file, toJson().dump()); }
+
+Json Settings::toJson() const {
     Json j = Json::object();
     j.set("humans", double(humans)).set("snakes", double(snakes)).set("board", double(board));
     j.set("dqn_only", dqnOnly).set("turns_per_second", double(turnsPerSecond)).set("food", double(food));
@@ -53,7 +59,7 @@ bool Settings::save(const std::string& file) const {
     n.type = Json::ARRAY;
     for (auto& s : names) n.a.push_back(jsonString(s));
     j.set("names", n);
-    return writeFile(file, j.dump());
+    return j;
 }
 
 std::string Settings::nameOf(int i) const {

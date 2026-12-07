@@ -14,6 +14,7 @@
 #include "kotlin_random.h"
 #include "rules.h"
 #include "snake.h"
+#include "state_io.h"
 
 namespace sbr {
 
@@ -50,6 +51,21 @@ public:
                      int episode);
     static int load(const std::string& file, Brain* brain, const std::vector<std::unique_ptr<Snake>>& snakes);  // -1: none
     static int forgetBests(const std::string& file);
+
+    // A save state's learning: both networks, the optimizer and the random stream. The replay buffer is not kept: it
+    // fills again in a few seconds of play. readState checks a state without touching the brain; applyState puts it
+    // back (false when its network is not this one's size).
+    struct Learning {
+        int hidden = 0;
+        std::vector<float> online, target, m, v;
+        std::vector<uint8_t> random;
+        int64_t adamSteps = 0, lossCount = 0;
+        float lastLoss = 0;
+        double lossSum = 0;
+    };
+    void writeState(StateWriter& w) const;
+    static bool readState(StateReader& r, Learning& out);
+    bool applyState(const Learning& s);
 
     const int hidden;
     std::unique_ptr<Net> online, target;

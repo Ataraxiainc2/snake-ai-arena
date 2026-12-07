@@ -58,9 +58,19 @@ class Match {
 public:
     enum class State { PREPARING, PLAYING, FAILED };
 
+    // A match coming back from a save state: its board, its learning and its clocks.
+    struct Resume {
+        int64_t seed = 0, playMs = 0;
+        std::string startedAt, episodes;   // episodes: their JSON
+        std::vector<std::string> tactics;  // per snake: the model whose tactic it plays, "" for a player or a learner
+        sbr::SavedArena arena;
+        sbr::Brain::Learning brain;
+        static bool read(sbr::StateReader& r, Resume& out);
+    };
+
     // `tactics` is the bundle to play; `fallback` the ROM's copy, played when that one will not load.
     Match(const gd_host* host, const Settings& settings, const TacticsSource& tactics, const TacticsSource& fallback,
-          const std::string& saveDir);
+          const std::string& saveDir, std::shared_ptr<const Resume> resume = nullptr);
     ~Match();
     Match(const Match&) = delete;
 
@@ -72,8 +82,13 @@ public:
     void steer(int player, int move);
     // The players want the next episode now.
     void goOn();
-    // Stops the game thread and saves everything; returns the match's record (for games.json and the final report).
-    Json finish();
+    // Stops the game thread and saves everything; returns the match's record (for the final report), added to
+    // games.json unless `record` is false (a match a save state replaced: the restored one is recorded later).
+    Json finish(bool record = true);
+    // The match as a save state, between two turns. In the wait between two episodes (inside a turn) it is the copy
+    // the game thread keeps every few seconds of play, a moment before that episode ended. False only while there is
+    // no match to save yet (still preparing).
+    bool writeState(sbr::StateWriter& w);
 
     State state() const { return state_; }
     std::string preparing() const;  // what the PREPARING screen says
@@ -101,9 +116,15 @@ private:
     void publish(bool standings);
     std::string nameOf(const sbr::Snake& s) const;
     void note(const std::string& s);
+    void writeMatch(sbr::StateWriter& w) const;
 
     const gd_host* host_;
     Settings settings_;
+    std::shared_ptr<const Resume> resume_;
+    std::timed_mutex playLock_;  // held by the game thread through each turn, by writeState while it reads
+    std::mutex keptLock_;
+    std::vector<uint8_t> kept_;  // the last copy of the match the game thread took between two turns
+    int64_t keptAt_ = -1;        // the turn it was taken at
     TacticsSource source_, fallback_;
     std::string saveDir_;
     int humans_ = 0, fps_ = 60;

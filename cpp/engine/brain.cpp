@@ -28,6 +28,52 @@ Brain::Brain(int64_t seed, int hidden)
     a2_.assign(size_t(hidden), 0.f);
 }
 
+void Brain::writeState(StateWriter& w) const {
+    w.pod(int32_t(hidden));
+    w.vec(online->p);
+    w.vec(target->p);
+    w.vec(m_);
+    w.vec(v_);
+    w.raw(&random_, sizeof random_);
+    w.pod(adamSteps_);
+    w.pod(lossCount);
+    w.pod(lastLoss);
+    w.pod(lossSum);
+}
+
+bool Brain::readState(StateReader& r, Learning& out) {
+    constexpr size_t MAX = 1 << 22;
+    out.hidden = r.pod<int32_t>();
+    out.online = r.vec<float>(MAX);
+    out.target = r.vec<float>(MAX);
+    out.m = r.vec<float>(MAX);
+    out.v = r.vec<float>(MAX);
+    out.random.resize(sizeof(KotlinRandom));
+    r.raw(out.random.data(), out.random.size());
+    out.adamSteps = r.pod<int64_t>();
+    out.lossCount = r.pod<int64_t>();
+    out.lastLoss = r.pod<float>();
+    out.lossSum = r.pod<double>();
+    size_t n = out.online.size();
+    return r.ok && out.hidden > 0 && n > 0 && out.target.size() == n && out.m.size() == n && out.v.size() == n;
+}
+
+bool Brain::applyState(const Learning& s) {
+    if (s.hidden != hidden || s.online.size() != online->p.size() || s.random.size() != sizeof random_) return false;
+    online->p = s.online;
+    target->p = s.target;
+    m_ = s.m;
+    v_ = s.v;
+    std::memcpy(static_cast<void*>(&random_), s.random.data(), sizeof random_);
+    adamSteps_ = s.adamSteps;
+    lossCount = s.lossCount;
+    lastLoss = s.lastLoss;
+    lossSum = s.lossSum;
+    size = 0;
+    head_ = 0;
+    return true;
+}
+
 int Brain::choose(Snake& s, const std::vector<int>& valid) {
     int n = 0;
     int move = explore(s, valid, allowed_, n);

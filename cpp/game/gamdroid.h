@@ -1,8 +1,8 @@
 // The slot between ISSAGAMDROID, the console of EmuGaMind's own games, and the game module a ROM carries
 // (`game.so`, exporting `gamdroid_game`). Only C calls and plain structures cross it: the console and the game each
-// carry their own C++ runtime. A game draws its own frames, makes its own sound and reads the pads; the console
-// gives it its folders, downloads, the phone's heat, battery and voice, the player's AI model, and passes its frames,
-// its sound and the pads between it and EmuGaMind's player.
+// carry their own C++ runtime. A game draws its own frames, makes its own sound, reads the pads and writes its own
+// save states; the console gives it its folders, downloads, the phone's heat, battery and voice, the player's AI
+// model, and passes its frames, its sound, its states and the pads between it and EmuGaMind's player.
 // The same file is copied into every game's source; GAMDROID_ABI changes when anything here changes.
 #ifndef GAMDROID_H
 #define GAMDROID_H
@@ -109,6 +109,13 @@ struct gd_game {
     // The sound of the frame just played, called right after frame(): `count` stereo samples (left, right) of 16 bits
     // at GAMDROID_SAMPLE_RATE into `samples`. Null for a silent game.
     void (*audio)(void* game, int16_t* samples, size_t count);
+    // Save states (EmuGaMind's save and load in the pause menu), always between two frames. state_size: the bytes
+    // save_state would write now, 0 when there is nothing to save at this moment. save_state writes the game's state
+    // into `data` (`size` bytes at most) and returns the bytes written, 0 when it cannot. load_state puts the game back
+    // in a state save_state wrote: 1, or 0 when `data` is not one (the game is left as it was).
+    size_t (*state_size)(void* game);
+    size_t (*save_state)(void* game, void* data, size_t size);
+    int (*load_state)(void* game, const void* data, size_t size);
 };
 
 typedef const gd_game* (*gd_entry)(void);

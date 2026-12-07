@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -405,9 +406,9 @@ struct Game {
 
     // ---- match ----
 
-    void startMatch() {
+    void startMatch(std::shared_ptr<const Match::Resume> resume = nullptr) {
         settings.save(saveDir + "/settings.json");
-        match = std::make_unique<Match>(host, settings, updates->current(), updates->rom(), saveDir);
+        match = std::make_unique<Match>(host, settings, updates->current(), updates->rom(), saveDir, std::move(resume));
         screen = MATCH;
         aiText.clear();
         aiSay.clear();
@@ -953,6 +954,77 @@ struct Game {
         if (!line.empty() && host->speak(line.c_str())) nextLineAt = frameNo + FPS;
     }
 
+    // ---- save states ----
+
+    // A state: STATE_TAG, STATE_VERSION, the setup (settings.json's fields), then 0 (no match: the setup screen) or 1
+    // and the match being played (Match::writeState). There is always one: before a match is under way (still
+    // preparing) it is the setup screen's. Built when its size is asked and handed over when it is saved, if no frame
+    // went by in between.
+    static constexpr uint32_t STATE_TAG = 0x53524253;  // "SBRS"
+    static constexpr uint32_t STATE_VERSION = 1;
+    std::vector<uint8_t> state;
+    int64_t stateFrame = -1;
+
+    void buildState() {
+        sbr::StateWriter m;
+        const bool playing = match && (screen == MATCH || screen == MENU) && match->writeState(m);
+        sbr::StateWriter w;
+        w.pod(STATE_TAG);
+        w.pod(STATE_VERSION);
+        w.str((playing ? match->settings() : settings).toJson().dump());
+        w.pod(uint8_t(playing));
+        w.raw(m.out.data(), m.out.size());
+        state = std::move(w.out);
+        stateFrame = frameNo;
+    }
+
+    size_t stateSize() {
+        buildState();
+        return state.size();
+    }
+
+    size_t saveState(void* data, size_t size) {
+        if (stateFrame != frameNo || state.empty()) buildState();
+        if (state.size() > size) return 0;
+        std::memcpy(data, state.data(), state.size());
+        size_t n = state.size();
+        state.clear();
+        stateFrame = -1;
+        return n;
+    }
+
+    // Everything is read and checked before the game changes: a state that does not read leaves it as it was.
+    bool loadState(const void* data, size_t size) {
+        sbr::StateReader r(data, size);
+        if (r.pod<uint32_t>() != STATE_TAG || r.pod<uint32_t>() != STATE_VERSION) return false;
+        bool ok = false;
+        Json setup = Json::parse(r.str(1 << 16), &ok);
+        bool playing = r.pod<uint8_t>() != 0;
+        if (!ok || !r.ok) return false;
+        std::shared_ptr<Match::Resume> resume;
+        if (playing) {
+            resume = std::make_shared<Match::Resume>();
+            if (!Match::Resume::read(r, *resume)) return false;
+        }
+        if (!r.done()) return false;
+        Settings loaded = Settings::fromJson(setup);
+        if (resume && resume->arena.humans != std::clamp(loaded.humans, 0, sbr::Rules::MAX_HUMANS)) return false;
+        // the match on screen gives way to the saved one, its learning kept; it is recorded only when no match comes
+        // back in its place (the restored one is recorded when it ends)
+        if (match) {
+            match->finish(!resume);
+            match.reset();
+        }
+        settings = loaded;
+        if (resume) {
+            startMatch(resume);
+        } else {
+            screen = SETUP;
+            readHistory();
+        }
+        return true;
+    }
+
     // ---- one frame ----
 
     int frame(const gd_input& in, const gd_frame& f) {
@@ -1007,7 +1079,15 @@ void save(void* g) {
     game->settings.save(game->saveDir + "/settings.json");
 }
 
-const gd_game GAME = {GAMDROID_ABI, W, H, double(FPS), create, destroy, frame, reset, save, nullptr};  // no sound yet
+size_t stateSize(void* g) { return static_cast<Game*>(g)->stateSize(); }
+
+size_t saveState(void* g, void* data, size_t size) { return static_cast<Game*>(g)->saveState(data, size); }
+
+int loadState(void* g, const void* data, size_t size) { return static_cast<Game*>(g)->loadState(data, size) ? 1 : 0; }
+
+// No sound yet; save states of the setup and of a match being played.
+const gd_game GAME = {GAMDROID_ABI, W, H, double(FPS), create, destroy, frame, reset, save, nullptr,
+                      stateSize, saveState, loadState};
 
 }  // namespace
 

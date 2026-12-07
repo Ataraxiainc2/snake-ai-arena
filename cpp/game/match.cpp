@@ -24,6 +24,7 @@ constexpr int64_t SAVE_MS = 300000;
 constexpr int64_t REFRESH_MS = 30000;   // the budget follows the heat and the battery
 constexpr int64_t BLINK_MS = 400;
 constexpr double MAX_BACKLOG = 2;       // turns granted but not played yet
+constexpr int64_t KEEP_TURNS = 30;      // how often the game thread keeps a copy of the match for save states
 constexpr uint32_t FOOD = 0xFFFFFF, ALERT = 0xFF3232;
 constexpr const char* QTABLES = "q_tables.bin";
 constexpr const char* KOTLIN_QTABLES = "q_tables_kotlin.bin";  // what the Kotlin game saved: learning carries over
@@ -36,12 +37,21 @@ int64_t steadyNs() {
 }  // namespace
 
 Match::Match(const gd_host* host, const Settings& settings, const TacticsSource& tactics, const TacticsSource& fallback,
-             const std::string& saveDir)
-    : host_(host), settings_(settings), source_(tactics), fallback_(fallback), saveDir_(saveDir) {
+             const std::string& saveDir, std::shared_ptr<const Resume> resume)
+    : host_(host), settings_(settings), resume_(std::move(resume)), source_(tactics), fallback_(fallback),
+      saveDir_(saveDir) {
     humans_ = std::clamp(settings.humans, 0, sbr::Rules::MAX_HUMANS);
     episodes_.type = Json::ARRAY;
     seed_ = (steadyNs() ^ int64_t(std::random_device{}())) & 0x7fffffff;
     startedAt_ = localTime();
+    if (resume_) {
+        seed_ = resume_->seed;
+        startedAt_ = resume_->startedAt;
+        playMs_ = resume_->playMs;
+        bool ok = false;
+        Json e = Json::parse(resume_->episodes, &ok);
+        if (ok && e.type == Json::ARRAY) episodes_ = e;
+    }
     thread_ = std::thread([this] { run(); });
 }
 
@@ -94,8 +104,24 @@ bool Match::prepare() {
     // the snakes start side by side on the middle row: at most one per column
     int snakes = std::clamp(wanted, std::max(1, humans_), std::min(MAX_SNAKES, width - 2));
     if (int(tactics.size()) > snakes - humans_) tactics.resize(size_t(std::max(0, snakes - humans_)));
+    if (resume_) {
+        // the saved board: each model's tactic in its own slot (none, a learner, when the bundle lacks it now)
+        width = resume_->arena.width;
+        height = resume_->arena.height;
+        snakes = int(resume_->arena.snakes.size());
+        tactics.clear();
+        for (int i = humans_; i < snakes; i++) {
+            sbr::TacticEntry* found = nullptr;
+            for (auto& e : entries_)
+                if (!resume_->tactics[size_t(i)].empty() && e->name == resume_->tactics[size_t(i)]) found = e.get();
+            tactics.push_back(found);
+        }
+    }
+    std::vector<sbr::TacticEntry*> playing;
+    for (auto* t : tactics)
+        if (t) playing.push_back(t);
 
-    plan_.tactics = tactics;
+    plan_.tactics = playing;
     plan_.width = width;
     plan_.height = height;
     plan_.snakes = snakes;
@@ -105,9 +131,9 @@ bool Match::prepare() {
     plan_.lockedFuel = settings_.lockedFuel;
     plan_.bundleSha = source_.sha256;
     double rate = 0;
-    if (!plan_.locked && !tactics.empty()) {
+    if (!plan_.locked && !playing.empty()) {
         note(fmt(tr("Midiendo este equipo con %1 en %2…", "Measuring this device with %1 on %2…", "Medindo este aparelho com %1 em %2…"),
-                 {counted((long long)tactics.size(), TACTICS), counted(plan_.threads, THREADS)}));
+                 {counted((long long)playing.size(), TACTICS), counted(plan_.threads, THREADS)}));
         rate = measureFuelPerMs(plan_);
         if (stopping_) return false;
     }
@@ -118,7 +144,8 @@ bool Match::prepare() {
     cfg.width = width;
     cfg.height = height;
     cfg.snakes = snakes;
-    cfg.foods = std::max(MIN_FOODS, int(std::nearbyint(snakes * Settings::foodPerSnake(settings_.food))));
+    cfg.foods = resume_ ? resume_->arena.foodsWanted
+                        : std::max(MIN_FOODS, int(std::nearbyint(snakes * Settings::foodPerSnake(settings_.food))));
     cfg.seed = seed_;
     cfg.humans = humans_;
     cfg.fuel = budget_.perCall;
@@ -128,7 +155,11 @@ bool Match::prepare() {
     arena_ = std::make_unique<sbr::Arena>(cfg, tactics, brain_.get());
     std::string q = saveDir_ + "/" + QTABLES;
     if (!fs::exists(q) && fs::exists(saveDir_ + "/" + KOTLIN_QTABLES)) q = saveDir_ + "/" + KOTLIN_QTABLES;
-    sbr::Brain::load(q, brain_.get(), arena_->snakes);
+    if (!resume_) {
+        sbr::Brain::load(q, brain_.get(), arena_->snakes);
+    } else if (!arena_->applyState(resume_->arena) || !brain_->applyState(resume_->brain)) {
+        host_->log("snake: the save state does not fit this match");
+    }
     arena_->events = &events_;
     arena_->onEpisodeEnd = [this] { save(true); };
     arena_->beforeNewEpisode = [this] { beforeNewEpisode(); };
@@ -138,8 +169,14 @@ bool Match::prepare() {
     players_ = std::make_unique<Players>(saveDir_ + "/players.json");
     std::vector<std::string> names;
     for (int i = 0; i < humans_; i++) names.push_back(settings_.nameOf(i));
-    players_->startGame(names);
     savedFoods_.assign(size_t(humans_), 0);
+    if (!resume_) {
+        players_->startGame(names);
+    } else {
+        // a restored match is the same game: the players' foods already counted stay counted
+        for (int i = 0; i < humans_; i++) savedFoods_[size_t(i)] = arena_->snakes[size_t(i)]->foodsEaten;
+        savedAt_ = refreshedAt_ = standingsAt_ = playMs_;
+    }
     WatchContext ctx;
     ctx.arena = arena_.get();
     ctx.brain = brain_.get();
@@ -148,9 +185,9 @@ bool Match::prepare() {
     ctx.nameOf = [this](const sbr::Snake& s) { return nameOf(s); };
     ctx.playerName = [this](int i) { return settings_.nameOf(i); };
     ctx.humans = humans_;
-    ctx.dqnOnly = settings_.dqnOnly || tactics.empty();
+    ctx.dqnOnly = settings_.dqnOnly || playing.empty();
     watch_ = std::make_unique<Watch>(ctx);
-    if (!settings_.dqnOnly && tactics.empty())
+    if (!settings_.dqnOnly && playing.empty())
         watch_->announce(tr("No se pudieron cargar las tácticas: juegan solo serpientes DQN",
                             "The tactics could not be loaded: only DQN snakes play",
                             "Não foi possível carregar as táticas: jogam só cobras DQN"),
@@ -177,7 +214,16 @@ void Match::run() {
             if (stopping_) break;
             credits_ -= 1;
         }
+        std::lock_guard<std::timed_mutex> g(playLock_);
         step();
+        // a copy for a save asked during the wait between episodes, every KEEP_TURNS turns (a few seconds of play)
+        if (arena_->frame - keptAt_ >= KEEP_TURNS || arena_->frame < keptAt_) {
+            sbr::StateWriter w;
+            writeMatch(w);
+            std::lock_guard<std::mutex> k(keptLock_);
+            kept_.swap(w.out);
+            keptAt_ = arena_->frame;
+        }
     }
 }
 
@@ -384,7 +430,7 @@ void Match::save(bool episodeEnded) {
         host_->log("snake: telemetry not saved");
 }
 
-Json Match::finish() {
+Json Match::finish(bool record) {
     if (thread_.joinable()) {
         {
             std::lock_guard<std::mutex> g(lock_);
@@ -432,15 +478,56 @@ Json Match::finish() {
     for (size_t i = 0; i < top.a.size(); i++)
         if (i < 20 || top.a[i].flag("human")) kept.a.push_back(top.a[i]);
     r.set("standings", kept);
-    History h(saveDir_ + "/games.json");
-    h.add(r);
-    h.save();
+    if (record) {
+        History h(saveDir_ + "/games.json");
+        h.add(r);
+        h.save();
+    }
     // the arena goes before the tactics it runs
     arena_.reset();
     watch_.reset();
     entries_.clear();
     bundle_.reset();
     return r;
+}
+
+bool Match::writeState(sbr::StateWriter& w) {
+    if (state_ != State::PLAYING) return false;
+    if (!episodeEnd_) {
+        std::unique_lock<std::timed_mutex> l(playLock_, std::chrono::milliseconds(250));
+        if (l.owns_lock() && !episodeEnd_) {
+            writeMatch(w);
+            return true;
+        }
+    }
+    std::lock_guard<std::mutex> k(keptLock_);
+    if (kept_.empty()) return false;
+    w.raw(kept_.data(), kept_.size());
+    return true;
+}
+
+void Match::writeMatch(sbr::StateWriter& w) const {
+    w.pod(seed_);
+    w.pod(int64_t(playMs_));
+    w.str(startedAt_);
+    w.str(episodes_.dump());
+    w.pod(uint32_t(arena_->snakes.size()));
+    for (auto& s : arena_->snakes) w.str(s->entry ? s->entry->name : std::string());
+    arena_->writeState(w);
+    brain_->writeState(w);
+}
+
+bool Match::Resume::read(sbr::StateReader& r, Resume& out) {
+    out.seed = r.pod<int64_t>();
+    out.playMs = r.pod<int64_t>();
+    out.startedAt = r.str(256);
+    out.episodes = r.str(16 << 20);
+    auto n = r.pod<uint32_t>();
+    if (!r.ok || n == 0 || n > uint32_t(MAX_SNAKES)) return false;
+    out.tactics.resize(n);
+    for (auto& t : out.tactics) t = r.str(256);
+    return r.ok && sbr::Arena::readState(r, out.arena) && out.arena.snakes.size() == n &&
+           sbr::Brain::readState(r, out.brain);
 }
 
 }  // namespace game

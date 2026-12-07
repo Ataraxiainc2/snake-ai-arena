@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <set>
+#include <type_traits>
 
 #include "api_access.h"
 #include "brain.h"
@@ -519,6 +521,196 @@ void Arena::respawn(Snake& s) {
     s.warning = false;
     s.selfOn = false;
     s.turnsWithoutFood = 0;
+}
+
+// ---- save states ---------------------------------------------------------------------------------------------------
+
+namespace {
+
+void writeMilestones(StateWriter& w, const Milestones& m) {
+    w.pod(uint32_t(m.size()));
+    for (auto& [score, turns] : m) {
+        w.pod(int32_t(score));
+        w.pod(int64_t(turns));
+    }
+}
+
+bool readMilestones(StateReader& r, Milestones& m) {
+    auto n = r.pod<uint32_t>();
+    if (!r.ok || n > 64) return false;
+    m.clear();
+    for (uint32_t i = 0; i < n && r.ok; i++) {
+        int score = r.pod<int32_t>();
+        int64_t turns = r.pod<int64_t>();
+        m.emplace_back(score, turns);
+    }
+    return r.ok;
+}
+
+}  // namespace
+
+void Arena::writeState(StateWriter& w) const {
+    static_assert(std::is_trivially_copyable_v<PyRandom>);
+    w.pod(int32_t(width));
+    w.pod(int32_t(height));
+    w.pod(int32_t(cfg.foods));
+    w.pod(int32_t(cfg.humans));
+    w.pod(frame);
+    w.pod(deathsTotal);
+    w.pod(int32_t(episode));
+    w.raw(&rng, sizeof rng);
+    w.vec(foods);
+    w.vec(fallen_);
+    w.pod(uint32_t(snakes.size()));
+    std::vector<int> cells;
+    for (auto& sp : snakes) {
+        const Snake& s = *sp;
+        w.str(s.name);
+        w.pod(int32_t(s.kind));
+        s.body.copyTo(cells);
+        w.vec(cells);
+        for (int v : {s.hx, s.hy, s.dir, s.score, s.maxScore, s.episodeBest, s.gameBest, s.lastTail, s.turnsWithoutFood,
+                      s.lifeFoods})
+            w.pod(int32_t(v));
+        for (bool v : {s.alive, s.warning, s.selfOn, s.diedLastStep}) w.pod(uint8_t(v));
+        w.str(s.deathCode);
+        w.str(s.killer);
+        w.str(s.firstError);
+        for (int64_t v : {s.warningEnd, s.flashUntil, s.steps, s.lifeStartTurn, s.foodsEaten, s.decCount, s.decOver,
+                          s.timeouts, s.exceptions, s.invalid, s.fuelSum, s.fuelMax})
+            w.pod(v);
+        for (double v : {s.lastReward, s.epsilon, s.decSumMs, s.decMaxMs}) w.pod(v);
+        writeMilestones(w, s.milestones);
+        w.pod(uint32_t(s.lives.size()));
+        for (const Life& l : s.lives) {
+            w.pod(l.startTurn);
+            w.pod(l.endTurn);
+            for (int v : {l.score, l.length, l.foods, l.deathX, l.deathY}) w.pod(int32_t(v));
+            w.str(l.cause);
+            w.str(l.killer);
+            writeMilestones(w, l.turnsToScore);
+        }
+    }
+}
+
+bool Arena::readState(StateReader& r, SavedArena& out) {
+    out.width = r.pod<int32_t>();
+    out.height = r.pod<int32_t>();
+    out.foodsWanted = r.pod<int32_t>();
+    out.humans = r.pod<int32_t>();
+    out.frame = r.pod<int64_t>();
+    out.deathsTotal = r.pod<int64_t>();
+    out.episode = r.pod<int32_t>();
+    if (!r.ok || out.width <= 0 || out.height <= 0 || out.width > 4096 || out.height > 4096) return false;
+    const int cells = out.width * out.height;
+    out.rng.resize(sizeof(PyRandom));
+    r.raw(out.rng.data(), out.rng.size());
+    out.foods = r.vec<int>(size_t(cells));
+    out.fallen = r.vec<char>(4096);
+    auto n = r.pod<uint32_t>();
+    if (!r.ok || n == 0 || n > 4096 || out.fallen.size() != n) return false;
+    for (int f : out.foods)
+        if (f < 0 || f >= cells) return false;
+    out.snakes.resize(n);
+    for (SavedSnake& s : out.snakes) {
+        s.name = r.str(256);
+        s.kind = r.pod<int32_t>();
+        s.body = r.vec<int>(size_t(cells) + 1);
+        if (!r.ok || s.body.empty() || s.kind < 0 || s.kind > int(Kind::HUMAN)) return false;
+        for (int c : s.body)
+            if (c < OUT || c >= cells) return false;
+        for (int* v : {&s.hx, &s.hy, &s.dir, &s.score, &s.maxScore, &s.episodeBest, &s.gameBest, &s.lastTail,
+                       &s.turnsWithoutFood, &s.lifeFoods})
+            *v = r.pod<int32_t>();
+        for (bool* v : {&s.alive, &s.warning, &s.selfOn, &s.diedLastStep}) *v = r.pod<uint8_t>() != 0;
+        s.deathCode = r.str(256);
+        s.killer = r.str(256);
+        s.firstError = r.str(4096);
+        for (int64_t* v : {&s.warningEnd, &s.flashUntil, &s.steps, &s.lifeStartTurn, &s.foodsEaten, &s.decCount,
+                           &s.decOver, &s.timeouts, &s.exceptions, &s.invalid, &s.fuelSum, &s.fuelMax})
+            *v = r.pod<int64_t>();
+        for (double* v : {&s.lastReward, &s.epsilon, &s.decSumMs, &s.decMaxMs}) *v = r.pod<double>();
+        if (!r.ok || s.dir < 0 || s.dir > 3 || s.lastTail < OUT || s.lastTail >= cells) return false;
+        if (!readMilestones(r, s.milestones)) return false;
+        auto lives = r.pod<uint32_t>();
+        if (!r.ok || lives > 1'000'000) return false;
+        s.lives.resize(lives);
+        for (Life& l : s.lives) {
+            l.startTurn = r.pod<int64_t>();
+            l.endTurn = r.pod<int64_t>();
+            for (int* v : {&l.score, &l.length, &l.foods, &l.deathX, &l.deathY}) *v = r.pod<int32_t>();
+            l.cause = r.str(256);
+            l.killer = r.str(256);
+            if (!readMilestones(r, l.turnsToScore)) return false;
+        }
+    }
+    return r.ok;
+}
+
+bool Arena::applyState(const SavedArena& a) {
+    if (a.width != width || a.height != height || a.snakes.size() != snakes.size() || a.humans != cfg.humans ||
+        a.foodsWanted != cfg.foods || a.rng.size() != sizeof rng)
+        return false;
+    for (size_t i = 0; i < snakes.size(); i++)
+        if ((a.snakes[i].kind == int(Kind::HUMAN)) != (snakes[i]->kind == Kind::HUMAN)) return false;
+    std::memcpy(static_cast<void*>(&rng), a.rng.data(), sizeof rng);
+    frame = a.frame;
+    deathsTotal = a.deathsTotal;
+    episode = a.episode;
+    std::fill(foodOnCell_.begin(), foodOnCell_.end(), 0);
+    foods.clear();
+    for (int f : a.foods) addFood(f);
+    fallen_ = a.fallen;
+    fallenCount_ = int(std::count(fallen_.begin(), fallen_.end(), char(1)));
+    for (size_t i = 0; i < snakes.size(); i++) {
+        Snake& s = *snakes[i];
+        const SavedSnake& v = a.snakes[i];
+        // a model's tactic missing from the bundle now plays as a learner under its own name
+        if (v.kind == int(s.kind)) s.name = v.name;
+        s.body.reset(v.body[0]);
+        for (size_t k = 1; k < v.body.size(); k++) s.body.pushBack(v.body[k]);
+        s.hx = v.hx;
+        s.hy = v.hy;
+        s.dir = v.dir;
+        s.prevAction = v.dir;
+        s.score = v.score;
+        s.maxScore = v.maxScore;
+        s.episodeBest = v.episodeBest;
+        s.gameBest = v.gameBest;
+        s.lastTail = v.lastTail;
+        s.turnsWithoutFood = v.turnsWithoutFood;
+        s.lifeFoods = v.lifeFoods;
+        s.alive = v.alive;
+        s.warning = v.warning;
+        s.selfOn = v.selfOn;
+        s.diedLastStep = v.diedLastStep;
+        s.deathCode = v.deathCode;
+        s.killer = v.killer;
+        s.firstError = v.firstError;
+        s.warningEnd = v.warningEnd;
+        s.flashUntil = v.flashUntil;
+        s.steps = v.steps;
+        s.lifeStartTurn = v.lifeStartTurn;
+        s.foodsEaten = v.foodsEaten;
+        s.decCount = v.decCount;
+        s.decOver = v.decOver;
+        s.timeouts = v.timeouts;
+        s.exceptions = v.exceptions;
+        s.invalid = v.invalid;
+        s.fuelSum = v.fuelSum;
+        s.fuelMax = v.fuelMax;
+        s.lastReward = v.lastReward;
+        s.epsilon = v.epsilon;
+        s.decSumMs = v.decSumMs;
+        s.decMaxMs = v.decMaxMs;
+        s.milestones = v.milestones;
+        s.lives = v.lives;
+        s.recentN = 0;
+        // a fresh tactic: its memory of the turns before the state is not in it
+        if (s.entry) createTactic(s);
+    }
+    for (auto& d : humanDirs_) d.store(-1);
+    return true;
 }
 
 // ---- choosing ------------------------------------------------------------------------------------------------------

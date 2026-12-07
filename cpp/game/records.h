@@ -34,6 +34,9 @@ struct Settings {
 
     static Settings load(const std::string& file);
     bool save(const std::string& file) const;
+    // The same fields as settings.json (a save state carries the setup it was played with).
+    static Settings fromJson(const Json& j);
+    Json toJson() const;
     // Player i's name: the one typed, or "You" / "Player N".
     std::string nameOf(int i) const;
 };
