@@ -15,7 +15,9 @@ On this PC a freshly built `build/pc/sbr.exe` may be refused by Windows when its
 ## State (phase 3, 2026-12-05)
 
 The game is a ROM for EmuGaMind's console ISSAGAMDROID (`cores/159_ISSAGAMDROID`, ABI in `game/gamdroid.h`, a copy of
-the core's `src/gamdroid.h`). `py -3.15 tools/make_rom.py` builds `build/rom/snake_battle_royale.gdr`: `game.so`
+the core's `src/gamdroid.h`, ABI 4 since 2026-12-07: games may make sound; Snake has none yet). `py -3.15 tools/make_rom.py`
+builds `build/rom/snake_battle_royale.gdr` and the published `.7z` (the .gdr alone, LZMA2 at its strongest, ~0.4 MB):
+`game.so`
 (engine + loader + screens, stripped, only `gamdroid_game` exported), the offline tactics bundle
 `tactics/tactics-android-arm64.so`, its `tactics/manifest.json` (sha256, `built` UTC) and `game.cfg` (bundle name,
 manifest URL). `--target pc` stages the same files in `build/rom/pc/` for `tests/game_harness.cpp`

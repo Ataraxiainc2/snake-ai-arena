@@ -1,6 +1,6 @@
 """Builds the Snake Battle Royale ROM for ISSAGAMDROID (EmuGaMind's console of its own games).
 
-    py -3.15 tools/make_rom.py                      # build/rom/snake_battle_royale.gdr (android-arm64)
+    py -3.15 tools/make_rom.py                      # build/rom/snake_battle_royale.gdr and .7z (android-arm64)
     py -3.15 tools/make_rom.py --target pc          # build/rom/pc/: the same files, for tests/game_harness
 
 The ROM holds the game module (game.so: engine, loader, screens), the tactics bundle the game plays offline
@@ -9,6 +9,8 @@ The ROM holds the game module (game.so: engine, loader, screens), the tactics bu
 
 A .gdr file ("ISSAGDR1"), little-endian: the magic, a u32 file count, then per file its name length (u32), name,
 offset (u64), size (u64) and CRC-32 (u32), then the files' bytes. ISSAGAMDROID unpacks it read-only and loads game.so.
+What is published is the .7z (ISSAR0W5/android/snake_battle_royale.7z): the .gdr alone inside, LZMA2 at its strongest,
+about a quarter of its size; EmuGaMind unpacks it as it does every console's .7z and hands the .gdr to the core.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import datetime
 import hashlib
 import json
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -67,6 +70,16 @@ def pack(files: dict[str, bytes], out: Path) -> None:
     os.replace(tmp, out)
 
 
+def seven_zip(rom: Path) -> Path:
+    """The published file: `rom` alone in a .7z, LZMA2 at its strongest (64 MB dictionary, solid)."""
+    exe = shutil.which("7z") or r"C:\Program Files\7-Zip\7z.exe"
+    out = rom.with_suffix(".7z")
+    out.unlink(missing_ok=True)
+    subprocess.run([exe, "a", "-t7z", "-m0=LZMA2", "-mx9", "-md=64m", "-ms=on", "-bso0", "-bsp0", str(out), str(rom)],
+                   check=True)
+    return out
+
+
 def strip(path: Path) -> bytes:
     tool = next((builder.ndk() / "toolchains/llvm/prebuilt").glob("*/bin/llvm-strip*"))
     stripped = path.with_name(path.name + ".stripped")
@@ -106,8 +119,9 @@ def main(argv) -> int:
     out.mkdir(parents=True, exist_ok=True)
     rom = out / "snake_battle_royale.gdr"
     pack(files, rom)
-    data = rom.read_bytes()
-    print(f"{rom}: {len(data):,} bytes, md5 {hashlib.md5(data).hexdigest()}, crc32 {zlib.crc32(data):08x}")
+    for f in (rom, seven_zip(rom)):
+        data = f.read_bytes()
+        print(f"{f}: {len(data):,} bytes, md5 {hashlib.md5(data).hexdigest()}, crc32 {zlib.crc32(data):08x}")
     for n in sorted(files):
         print(f"  {n}: {len(files[n]):,} bytes")
     return 0

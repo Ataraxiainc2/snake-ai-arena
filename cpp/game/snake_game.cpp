@@ -1007,7 +1007,7 @@ void save(void* g) {
     game->settings.save(game->saveDir + "/settings.json");
 }
 
-const gd_game GAME = {GAMDROID_ABI, W, H, double(FPS), create, destroy, frame, reset, save};
+const gd_game GAME = {GAMDROID_ABI, W, H, double(FPS), create, destroy, frame, reset, save, nullptr};  // no sound yet
 
 }  // namespace
 

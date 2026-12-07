@@ -1,7 +1,8 @@
 // The slot between ISSAGAMDROID, the console of EmuGaMind's own games, and the game module a ROM carries
 // (`game.so`, exporting `gamdroid_game`). Only C calls and plain structures cross it: the console and the game each
-// carry their own C++ runtime. A game draws its own frames and reads the pads; the console gives it its folders,
-// downloads, the phone's heat, battery and voice, the player's AI model, and passes its frames and the pads between it and EmuGaMind's player.
+// carry their own C++ runtime. A game draws its own frames, makes its own sound and reads the pads; the console
+// gives it its folders, downloads, the phone's heat, battery and voice, the player's AI model, and passes its frames,
+// its sound and the pads between it and EmuGaMind's player.
 // The same file is copied into every game's source; GAMDROID_ABI changes when anything here changes.
 #ifndef GAMDROID_H
 #define GAMDROID_H
@@ -9,8 +10,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define GAMDROID_ABI 3
+#define GAMDROID_ABI 4
 #define GAMDROID_PADS 4
+#define GAMDROID_SAMPLE_RATE 44100  // the sound's samples a second, both channels
 
 // The pad's buttons as bits of gd_input::buttons, named as on an Xbox pad (A at the bottom, B on the right).
 enum : uint32_t {
@@ -104,6 +106,9 @@ struct gd_game {
     int (*frame)(void* game, const gd_input* input, const gd_frame* frame);
     void (*reset)(void* game);  // Reset in the pause menu
     void (*save)(void* game);   // keep what must not be lost, now (the console calls it before destroy)
+    // The sound of the frame just played, called right after frame(): `count` stereo samples (left, right) of 16 bits
+    // at GAMDROID_SAMPLE_RATE into `samples`. Null for a silent game.
+    void (*audio)(void* game, int16_t* samples, size_t count);
 };
 
 typedef const gd_game* (*gd_entry)(void);
