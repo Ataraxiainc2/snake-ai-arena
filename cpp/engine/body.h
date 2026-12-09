@@ -12,6 +12,7 @@ public:
     int tail() const { return buf_[(start_ + size_ - 1) & mask_]; }
     int size() const { return size_; }
 
+    void clear() { size_ = 0; }  // a snake out of the episode has no cells
     void reset(int cell) {
         start_ = 0;
         size_ = 1;

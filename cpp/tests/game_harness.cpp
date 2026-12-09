@@ -142,8 +142,11 @@ int main(int argc, char** argv) {
     // the setup this run plays
     game::Json s = game::Json::object();
     s.set("humans", double(humans)).set("snakes", double(snakes)).set("turns_per_second", 15.0);
+    if (std::getenv("HARNESS_TPS")) s.set("turns_per_second", double(std::atoi(std::getenv("HARNESS_TPS"))));
+    if (std::getenv("HARNESS_FOOD")) s.set("food", double(std::atoi(std::getenv("HARNESS_FOOD"))));
     // HARNESS_TOUCH: whether touching another snake kills (0 never, 1 auto, 2 from 300 points)
     if (std::getenv("HARNESS_TOUCH")) s.set("touch", double(std::atoi(std::getenv("HARNESS_TOUCH"))));
+    if (std::getenv("HARNESS_COMEBACK")) s.set("comeback", double(std::atoi(std::getenv("HARNESS_COMEBACK"))));
     game::writeFile(saves + "/settings.json", s.dump());
 
     const gd_game* g = gamdroid_game();
@@ -188,6 +191,10 @@ int main(int argc, char** argv) {
     std::vector<std::pair<int, std::string>> shots = {{5, "setup"}, {play + 2, "preparing"}, {end - 1, "playing"},
                                                       {end + 30, "menu"}, {end + 140 + tail, "final"}};
     if (ai) shots.push_back({end + 40 + 3 * fps, "ai_comment"});
+    // HARNESS_SHOT_EVERY=S: a picture every S seconds of play too (to catch an episode's end)
+    if (const char* e = std::getenv("HARNESS_SHOT_EVERY"))
+        for (int f = play + std::atoi(e) * fps; std::atoi(e) > 0 && f < end; f += std::atoi(e) * fps)
+            shots.push_back({f, "t" + std::to_string((f - play) / fps)});
     // the follow camera (X) from half the run until 4 s before the end, timed apart; then Y (the burst, pictured a
     // third of the way in) on the whole board, and X again for the last 2 s ("playing" shows it)
     std::vector<int> xPresses;

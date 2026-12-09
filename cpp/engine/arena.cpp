@@ -235,16 +235,24 @@ void Arena::emit(const Snake& s, const char* kind, const std::string& detail) {
 void Arena::tick() {
     int64_t tickStart = now();
     frame++;
+    aliveAtStart_.resize(snakes.size());
+    anyOut_ = false;
+    for (auto& s : snakes) {
+        aliveAtStart_[size_t(s->id)] = s->alive;
+        if (!s->alive) anyOut_ = true;
+    }
     buildGrid(true);
     for (auto& sp : snakes) {
         Snake& s = *sp;
+        if (!s.alive) continue;
         if (s.warning && frame >= s.warningEnd) {
             s.warning = false;
             s.selfOn = true;
             emit(s, "rule100");
         }
     }
-    // 1. observe and choose (everyone is alive here: the dead respawned at the end of the last tick)
+    // 1. observe and choose (everyone is alive here but the snakes out of the episode: the dead respawned at the
+    // end of the last tick)
     indexFoods();
     indexHeads();
     bool needFull = brain_ != nullptr || cfg.fullState;
@@ -266,15 +274,32 @@ void Arena::tick() {
             }
         }
         int n = int(snakes.size());
+        const int* hs = heads_.data();
+        const int* ids = headIds_.data();
+        if (anyOut_) {
+            liveHeads_.clear();
+            liveHeadIds_.clear();
+            enemyLive_.clear();
+            livePos_.assign(snakes.size(), 0);
+            for (auto& sp : snakes) {
+                if (!sp->alive) continue;
+                livePos_[size_t(sp->id)] = int(enemyLive_.size());
+                enemyLive_.push_back(enemyAll_[size_t(sp->id)]);
+                liveHeads_.push_back(heads_[size_t(sp->id)]);
+                liveHeadIds_.push_back(sp->id);
+            }
+            n = int(liveHeads_.size());
+            hs = liveHeads_.data();
+            ids = liveHeadIds_.data();
+        }
         if (anyTor)
-            raceTor_.compute(width, height, true, foodsSnapshot_, heads_.data(), headIds_.data(), n, &headIndex,
-                             raceVisits_.get());
+            raceTor_.compute(width, height, true, foodsSnapshot_, hs, ids, n, &headIndex, raceVisits_.get());
         if (anyWall)
-            raceWall_.compute(width, height, false, foodsSnapshot_, heads_.data(), headIds_.data(), n, &headIndex,
-                              raceVisits_.get());
+            raceWall_.compute(width, height, false, foodsSnapshot_, hs, ids, n, &headIndex, raceVisits_.get());
         int64_t d0 = now();
         std::function<void(int, int)> body = [&](int w, int k) {
-            decide(*snakes[size_t(tacticIdx_[size_t(k)])], *features_[size_t(w)], needFull);
+            Snake& s = *snakes[size_t(tacticIdx_[size_t(k)])];
+            if (s.alive) decide(s, *features_[size_t(w)], needFull);
         };
         if (pool_) pool_->run(int(tacticIdx_.size()), body);
         else for (int k = 0; k < int(tacticIdx_.size()); k++) body(0, k);
@@ -284,7 +309,7 @@ void Arena::tick() {
     // changing: observed on all threads.
     std::function<void(int, int)> look = [&](int w, int k) {
         Snake& s = *snakes[size_t(otherIdx_[size_t(k)])];
-        observe(s, *features_[size_t(w)], s.kind == Kind::DQN || needFull);
+        if (s.alive) observe(s, *features_[size_t(w)], s.kind == Kind::DQN || needFull);
     };
     if (pool_) pool_->run(int(otherIdx_.size()), look);
     else for (int k = 0; k < int(otherIdx_.size()); k++) look(0, k);
@@ -293,6 +318,7 @@ void Arena::tick() {
     exploitIdx_.clear();
     for (auto& sp : snakes) {
         Snake& s = *sp;
+        if (!s.alive) continue;
         switch (s.kind) {
             case Kind::TACTIC: applyTacticChoice(s); break;
             case Kind::DQN: {
@@ -351,6 +377,7 @@ void Arena::tick() {
     // 4. rewards and learning (before respawn)
     for (auto& sp : snakes) {
         Snake& s = *sp;
+        if (!aliveAtStart_[size_t(s.id)]) continue;
         bool dead = !s.alive;
         double reward;
         if (dead) {
@@ -374,7 +401,7 @@ void Arena::tick() {
         // next states are independent per snake: computed on all threads, then remembered in list order
         std::function<void(int, int)> body = [&](int w, int i) {
             Snake& s = *snakes[size_t(i)];
-            if (s.kind != Kind::HUMAN && learns(s)) {
+            if (s.kind != Kind::HUMAN && aliveAtStart_[size_t(s.id)] && learns(s)) {
                 Features& f = *features_[size_t(w)];
                 f.bind(s, s.ateThisTick);
                 f.target();
@@ -384,14 +411,16 @@ void Arena::tick() {
         if (pool_) pool_->run(int(snakes.size()), body);
         else for (int i = 0; i < int(snakes.size()); i++) body(0, i);
         for (auto& s : snakes)
-            if (s->kind != Kind::HUMAN && learns(*s)) brain_->remember(*s, s->lastReward, s->diedLastStep);
+            if (s->kind != Kind::HUMAN && aliveAtStart_[size_t(s->id)] && learns(*s))
+                brain_->remember(*s, s->lastReward, s->diedLastStep);
         brain_->trainStep();
     }
     // 5. deaths and respawn
     if (anyDeath) {
         // who died is fixed now: a snake that died this tick still drops food and respawns even if the episode
         // ended (and everyone respawned) earlier in this loop, as SNAKES.py's died_map does
-        for (auto& s : snakes) died_[size_t(s->id)] = !s->alive;
+        for (auto& s : snakes) died_[size_t(s->id)] = aliveAtStart_[size_t(s->id)] && !s->alive;
+        bool renewed = false;  // a new episode began in this loop: everyone who died comes back
         for (auto& sp : snakes) {
             Snake& s = *sp;
             if (!died_[size_t(s.id)]) continue;
@@ -404,11 +433,15 @@ void Arena::tick() {
                 fallen_[size_t(s.id)] = 1;
                 fallenCount_++;
             }
-            respawn(s);
-            if (fallenCount_ >= int(snakes.size())) {
+            bool back = renewed || cfg.comeback == COMEBACK_ALWAYS ||
+                        (cfg.comeback == COMEBACK_AUTO && fallenCount_ * 2 < int(snakes.size()));
+            if (back) respawn(s);
+            else retire(s);
+            if (!renewed && episodeOver()) {
                 if (onEpisodeEnd) onEpisodeEnd();
                 if (beforeNewEpisode) beforeNewEpisode();
                 newEpisode();
+                renewed = true;
             }
         }
     }
@@ -432,8 +465,22 @@ void Arena::newEpisode() {
     fallenCount_ = 0;
     for (auto& s : snakes) {
         s->episodeBest = 0;
-        respawn(*s);
+        if (s->alive) {
+            respawn(*s);
+        } else {
+            s->lifeStartTurn = frame;  // back from out of the episode: its last life was recorded when it left
+            place(*s);
+        }
     }
+}
+
+// Every snake has fallen once; or, with snakes out of the episode, at most one is left on the board.
+bool Arena::episodeOver() const {
+    if (fallenCount_ >= int(snakes.size())) return true;
+    if (cfg.comeback == COMEBACK_ALWAYS) return false;
+    int left = 0;
+    for (auto& s : snakes) left += s->alive;
+    return left <= 1;
 }
 
 void Arena::eat(Snake& s, int head) {
@@ -501,6 +548,22 @@ void Arena::move(Snake& s) {
 }
 
 void Arena::respawn(Snake& s) {
+    endLife(s);
+    place(s);
+}
+
+// Out until the next episode: its life is recorded and it leaves the board.
+void Arena::retire(Snake& s) {
+    endLife(s);
+    s.body.clear();
+    s.alive = false;
+    s.score = 0;
+    s.warning = false;
+    s.selfOn = false;
+    s.turnsWithoutFood = 0;
+}
+
+void Arena::endLife(Snake& s) {
     bool dead = !s.deathCode.empty();
     s.lives.push_back(Life{s.lifeStartTurn, frame, s.score, s.body.size(), s.lifeFoods,
                            dead ? s.deathCode : std::string("episode_reset"), s.killer, dead ? s.hx : INT32_MIN,
@@ -511,6 +574,9 @@ void Arena::respawn(Snake& s) {
     s.lifeFoods = 0;
     s.milestones.clear();
     if (s.score > s.maxScore) s.maxScore = s.score;
+}
+
+void Arena::place(Snake& s) {
     int cell = randomCell();
     s.body.reset(cell);
     s.hx = cell % width;
@@ -616,13 +682,14 @@ bool Arena::readState(StateReader& r, SavedArena& out) {
         s.name = r.str(256);
         s.kind = r.pod<int32_t>();
         s.body = r.vec<int>(size_t(cells) + 1);
-        if (!r.ok || s.body.empty() || s.kind < 0 || s.kind > int(Kind::HUMAN)) return false;
+        if (!r.ok || s.kind < 0 || s.kind > int(Kind::HUMAN)) return false;
         for (int c : s.body)
             if (c < OUT || c >= cells) return false;
         for (int* v : {&s.hx, &s.hy, &s.dir, &s.score, &s.maxScore, &s.episodeBest, &s.gameBest, &s.lastTail,
                        &s.turnsWithoutFood, &s.lifeFoods})
             *v = r.pod<int32_t>();
         for (bool* v : {&s.alive, &s.warning, &s.selfOn, &s.diedLastStep}) *v = r.pod<uint8_t>() != 0;
+        if (s.alive == s.body.empty()) return false;  // only a snake out of the episode has no cells
         s.deathCode = r.str(256);
         s.killer = r.str(256);
         s.firstError = r.str(4096);
@@ -667,8 +734,12 @@ bool Arena::applyState(const SavedArena& a) {
         const SavedSnake& v = a.snakes[i];
         // a model's tactic missing from the bundle now plays as a learner under its own name
         if (v.kind == int(s.kind)) s.name = v.name;
-        s.body.reset(v.body[0]);
-        for (size_t k = 1; k < v.body.size(); k++) s.body.pushBack(v.body[k]);
+        if (v.body.empty()) {
+            s.body.clear();
+        } else {
+            s.body.reset(v.body[0]);
+            for (size_t k = 1; k < v.body.size(); k++) s.body.pushBack(v.body[k]);
+        }
         s.hx = v.hx;
         s.hy = v.hy;
         s.dir = v.dir;
@@ -773,7 +844,8 @@ void Arena::fillPerception(Snake& s, Features& f) {
     p.myBody = Access::view(s.bodyArr.data(), int(s.bodyArr.size()));
     p.foods = Access::view(foodsSnapshot_.data(), int(foodsSnapshot_.size()));
     (s.score < Rules::WALL_COLLISION ? raceTor_ : raceWall_).attach(p);
-    p.enemies = Access::enemies(enemyAll_.data(), int(snakes.size()), s.id);
+    p.enemies = anyOut_ ? Access::enemies(enemyLive_.data(), int(enemyLive_.size()), livePos_[size_t(s.id)])
+                        : Access::enemies(enemyAll_.data(), int(snakes.size()), s.id);
     p.bodies = Access::view(reinterpret_cast<const sapi::i8*>(bodies.data()), int(bodies.size()));
     p.selfCollision = s.selfOn;
     p.selfCollisionWarning = s.warning;

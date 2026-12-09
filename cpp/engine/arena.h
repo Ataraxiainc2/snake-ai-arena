@@ -34,6 +34,10 @@ struct GameEvent {
     int64_t turn;
 };
 
+// After a death: back on the board at once (SNAKES.py), out until the next episode (the episode ends when one
+// snake is left), or back only while fewer than half the snakes have fallen in this episode (then out).
+enum Comeback { COMEBACK_ALWAYS, COMEBACK_NEVER, COMEBACK_AUTO };
+
 struct ArenaConfig {
     int width = 195, height = 90, snakes = 10, foods = 8;
     int64_t seed = 1;
@@ -44,6 +48,7 @@ struct ArenaConfig {
     int threads = 1;           // threads that run the tactics' decide() calls (the rest of the tick is serial)
     bool fullState = false;    // compute the 7 planning values for tactics too even without learners
     int rivalsKillAt = Rules::ENEMY_COLLISION;  // the score from which touching another snake kills (NEVER: never)
+    int comeback = COMEBACK_ALWAYS;
     std::function<int64_t()> callClock;  // times each call (statistics only); default steady_clock
 };
 
@@ -181,6 +186,15 @@ private:
     std::vector<int> gx_, gy_, gid_, heads_, headIds_;
     std::vector<sapi::Enemy> enemyAll_;
     std::vector<char> fallen_, died_;
+    // Snakes out of the episode (not alive between two turns): the tactics see only the living ones.
+    std::vector<char> aliveAtStart_;
+    bool anyOut_ = false;
+    std::vector<sapi::Enemy> enemyLive_;
+    std::vector<int> livePos_, liveHeads_, liveHeadIds_;
+    void endLife(Snake& s);
+    void place(Snake& s);
+    void retire(Snake& s);
+    bool episodeOver() const;
     int fallenCount_ = 0;
     std::atomic<int> humanDirs_[Rules::MAX_HUMANS];
     std::vector<std::unique_ptr<Features>> features_;  // one per thread, [0] = the game thread's

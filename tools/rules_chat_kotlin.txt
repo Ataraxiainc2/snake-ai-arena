@@ -38,6 +38,8 @@ GAME
    300 rivals' bodies; a head-on kills everyone there with 300+.
  - Dying: back to length 1 and score 0. 1500 turns without food = death.
  - A tail cell that is leaving is safe, except the turn after that snake ate.
+ - Never infer a rule from your score: read p.selfCollision, p.wallCollision and p.enemyCollision (what kills
+   you now). The C++ game on the phone lets the player decide when, or whether, rivals kill.
 
 WHAT WINS
  - Almost every death is your own body at 200+. After each candidate move, flood-fill the free space; your body cell

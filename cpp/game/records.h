@@ -17,6 +17,9 @@ struct Settings {
     // Whether touching another snake kills: never (hundreds of snakes cannot keep off each other), decided by how
     // crowded the board is, or from 300 points as in the original game.
     enum Touch { TOUCH_NEVER, TOUCH_AUTO, TOUCH_300, TOUCHES };
+    // After a death: back on the board at once, out until the next episode (it ends when one snake is left), or
+    // automatic: back while fewer than half have fallen in the episode, then out. The order is sbr::Comeback's.
+    enum Comeback { BACK_ALWAYS, BACK_NEVER, BACK_AUTO, COMEBACKS };
     int humans = 1;          // 0 = watch only
     int snakes = 0;          // 0 = auto: the tactics, the players and 3 learners (at least 10)
     int board = AUTO;
@@ -24,6 +27,7 @@ struct Settings {
     int turnsPerSecond = 15;
     int food = NORMAL;
     int touch = TOUCH_NEVER;
+    int comeback = BACK_ALWAYS;
     bool showRanking = false;
     bool voice = true;             // lines read aloud with the phone's voice
     bool aiAfterEpisode = true;    // the player's AI model comments each episode's end (when they have one)

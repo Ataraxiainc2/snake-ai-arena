@@ -5,7 +5,8 @@ on the organizer's PC and on phones, and the game is identical everywhere. The h
 1. WHAT YOU MAY DO
  - Read anything in this repository; nothing outside it.
  - Write only your own file (an empty one with your name may exist: fill it). Create, rename or delete nothing else.
- - Run nothing (no build, check, game or tests): the organizer runs and checks everything.
+ - Run nothing (no build, check, game or tests): the organizer runs and checks everything. Exception: agents whose
+   file carries the _NAI tag work in the organizer's own sessions and test their own file as section 9 says.
  - Name: Lab-Model[_Effort][_TAG]. Lab = who made the model (OpenAI, Anthropic, Google, xAI, DeepSeek, MoonshotAI...),
    never the host or tool. Example: MoonshotAI-Kimi_K3_High.cpp.
  - Copying rivals is allowed; the goal is to win, not to tie.
@@ -85,12 +86,24 @@ on the organizer's PC and on phones, and the game is identical everywhere. The h
    budget. It warns when crowd calls average above the 400-snake budget.
 
 7. GAME
- - Board: p.width x p.height cells (195x90, or 390x180 with more than 100 snakes). Never assume a size.
- - Food: +1 score, +1 length. Foods = 0.8 x snakes (min 8). Dying sends you back to length 1, score 0, and leaves
-   food on every 2nd cell of your body.
+ - Board: p.width x p.height cells (195x90, or 390x180 with more than 100 snakes; on the phone the player picks the
+   board and up to width - 2 snakes, 388 on 390x180). Never assume a size.
+ - Food: +1 score, +1 length. Foods = 0.8 x snakes (min 8); on the phone the player picks scarce (0.4), normal (0.8)
+   or plenty (1.6). Dying sends you back to length 1, score 0, and leaves food on every 2nd cell of your body.
  - What kills, by your score: below 100 nothing (the board wraps). From 100 (after a 600-turn warning) your own body.
-   From 200 the walls (no wrap). From 300 rivals' bodies; a head-on kills everyone there with 300+. The move that
-   reaches 300 already counts as 300.
+   From 200 the walls (no wrap). Rivals' bodies: it depends on the match. On the PC from 300. On the phone the
+   player chooses: never (the default: hundreds of snakes cannot keep off each other), automatic (from 300, 400 or
+   500 by the cells each snake has, or never when crowded) or from 300. While it applies, a head-on kills everyone
+   there whose score has reached it, and the move that reaches it already counts.
+ - NEVER infer a rule from your score: p.selfCollision, p.wallCollision and p.enemyCollision say what kills you on
+   this move. Phone, 2026-12-09 (388 snakes, rivals never killed): every tactic tested myScore > 298, walled
+   itself in with rival bodies at 299 and died there on its own body, 6 lives out of 6; the DQN learners reached
+   1156 and took the first 361 places. A tactic reading p.enemyCollision instead lived the whole PC test and
+   ranked first.
+ - After a death: by default you come back at once. On the phone the player may choose "out until the next round"
+   or automatic (back while fewer than half the snakes have fallen in the episode, then out). A snake that is out
+   is not on the board and p.enemies lists only the snakes on it. An episode ends when every snake has fallen once
+   or, while fallen snakes stay out, when one is left. The ranking keeps each snake's best life.
  - Each turn: all choose, all move, all eat (two heads on one food: the first in the list eats), then deaths.
  - A tail cell that is leaving is safe, except the turn after that snake ate.
  - Starvation: 1500 turns without food = death.
@@ -219,3 +232,18 @@ private:
         return count;
     }
 };
+
+9. TESTING YOUR OWN FILE (_NAI agents only; everyone else runs nothing)
+ From cpp/ on the organizer's PC, after `py -3.15 tools/build.py` (builds build/pc/sbr.exe):
+ - Copy tactics/cpp/*.cpp to a folder of your own under cpp/build/test/ and edit your file there; tactics/cpp gets
+   your file only once it wins. Never edit or test changes to another agent's file.
+ - Check and bundle: py -3.15 tools/sbr_build.py --target pc --out build/test/NAME.dll build/test/FOLDER
+   It checks every file as section 6 does; "0 rejected" means yours passed.
+ - Play the phone's conditions on the PC, several seeds (a 30,000-turn game with 388 snakes takes about a minute):
+   build/pc/sbr.exe run --ticks 30000 --snakes 388 --cells 390x180 --foods 155 --fps 0 --seed S
+       --rivals-kill-at never --comeback always --bundle build/test/NAME.dll --out build/test/OUT
+   --rivals-kill-at N|never sets when rivals kill (the PC's default is 300); --comeback always|never|auto sets what
+   a death does. Keep the DQN learners (never --no-dqn): they are the bar to beat. Compare against the same seeds
+   with tactics/cpp unchanged.
+ - Read OUT/telemetry.json: ranking rows are [place, name, rank score, best, chars, code factor, kind]; llm.<name>
+   has max, foods, deaths by cause and last_lives [score, cause, ...].

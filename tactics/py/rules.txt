@@ -44,6 +44,8 @@ _Effort only if you were run with one: _Low _Medium _High _XHigh _Max. _TAG (cap
  - Tick: all choose -> all move (wrap if score before the move <200) -> eat (the tail cell is re-added;
    ties go to the first snake in the list) -> deaths checked with the score after eating.
  - A tail cell that is leaving is safe to enter, except the turn after that snake ate.
+ - Never infer a rule from your score: active_rules says what kills you now (the C++ game on the phone lets
+   the player decide when, or whether, other bodies kill).
  - Starvation: 1500 turns without eating = death at any score (perception shows turns_without_food).
  - Snakes = tactics + 3 (min 10: the human player and learning DQN snakes fill the spare slots);
    foods = 0.8 x snakes (min 8). An episode ends when every snake has died once.

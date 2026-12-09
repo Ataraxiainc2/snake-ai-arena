@@ -59,6 +59,8 @@ plays it on the organizer's PC and on the phone (EmuGaMind). The highest score w
    reaches 300 already counts as 300.
  - Each turn: all choose, all move, all eat (two heads on one food: the first in the list eats), then deaths.
  - A tail cell that is leaving is safe, except the turn after that snake ate.
+ - Never infer a rule from your score: read p.selfCollision, p.wallCollision and p.enemyCollision (what kills
+   you now). The C++ game on the phone lets the player decide when, or whether, rivals kill.
  - Starvation: 1500 turns without food = death.
  - Rivals: other tactics, learning DQN snakes and, on the phone, humans.
 

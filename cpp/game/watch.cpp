@@ -392,6 +392,18 @@ void Watch::rules(int64_t now) {
                      "; tocar outra cobra não mata nesta partida")
                 : fmt(tr("; desde %1, tocar a otra serpiente también mata", "; from %1, touching another snake kills too",
                          "; a partir de %1, tocar outra cobra também mata"), {std::to_string(at)});
+    int back = ctx_.arena ? ctx_.arena->cfg.comeback : sbr::COMEBACK_ALWAYS;
+    line += back == sbr::COMEBACK_NEVER
+                ? tr(". Quien muere queda fuera hasta la próxima ronda; la ronda acaba cuando queda una serpiente",
+                     ". Whoever dies is out until the next round; the round ends when one snake is left",
+                     ". Quem morre fica fora até a próxima rodada; a rodada acaba quando resta uma cobra")
+          : back == sbr::COMEBACK_AUTO
+                ? tr(". Quien muere vuelve a jugar hasta que cae la mitad; después queda fuera hasta la próxima ronda",
+                     ". Whoever dies plays on until half have fallen; after that they are out until the next round",
+                     ". Quem morre volta a jogar até cair a metade; depois fica fora até a próxima rodada")
+                : tr(". Quien muere vuelve a jugar; la ronda acaba cuando todas han muerto una vez",
+                     ". Whoever dies plays on; the round ends when every snake has died once",
+                     ". Quem morre volta a jogar; a rodada acaba quando todas morreram uma vez");
     say(line, WHITE, now, Voice::INFO, true, REPORT_MS);
 }
 

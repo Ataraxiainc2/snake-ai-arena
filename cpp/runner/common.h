@@ -35,6 +35,16 @@ public:
     double real(const std::string& n, double d) const { auto it = map_.find(n); return it == map_.end() ? d : std::stod(it->second); }
     bool flag(const std::string& n) const { auto it = map_.find(n); return it != map_.end() && it->second == "true"; }
     bool has(const std::string& n) const { return map_.count(n) > 0; }
+    // --rivals-kill-at N: the score from which touching another snake kills; "never" as on the phone by default.
+    // --comeback always|never|auto: what a snake does after dying (sbr::Comeback)
+    int comeback() const {
+        std::string v = str("comeback", "always");
+        return v == "never" ? sbr::COMEBACK_NEVER : v == "auto" ? sbr::COMEBACK_AUTO : sbr::COMEBACK_ALWAYS;
+    }
+    int rivalsKillAt() const {
+        std::string v = str("rivals-kill-at", "");
+        return v.empty() ? sbr::Rules::ENEMY_COLLISION : v == "never" ? sbr::Rules::NEVER : std::stoi(v);
+    }
 
     // Board in cells from --cells WxH, or --size WxH in pixels (20 px per cell).
     void board(int& w, int& h) const {

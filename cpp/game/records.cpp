@@ -70,6 +70,7 @@ Settings Settings::fromJson(const Json& j) {
     s.fitSnakes();
     s.dqnOnly = j.flag("dqn_only");
     s.touch = std::clamp(int(j.num("touch", TOUCH_NEVER)), 0, TOUCHES - 1);
+    s.comeback = std::clamp(int(j.num("comeback", BACK_ALWAYS)), 0, COMEBACKS - 1);
     int tps = int(j.num("turns_per_second", 15));
     if (std::find(SPEED_CHOICES.begin(), SPEED_CHOICES.end(), tps) != SPEED_CHOICES.end()) s.turnsPerSecond = tps;
     s.food = std::clamp(int(j.num("food", NORMAL)), 0, FOODS - 1);
@@ -89,7 +90,7 @@ bool Settings::save(const std::string& file) const { return writeFile(file, toJs
 Json Settings::toJson() const {
     Json j = Json::object();
     j.set("humans", double(humans)).set("snakes", double(snakes)).set("board", double(board));
-    j.set("dqn_only", dqnOnly).set("touch", double(touch)).set("turns_per_second", double(turnsPerSecond)).set("food", double(food));
+    j.set("dqn_only", dqnOnly).set("touch", double(touch)).set("comeback", double(comeback)).set("turns_per_second", double(turnsPerSecond)).set("food", double(food));
     j.set("ranking_in_game", showRanking).set("voice", voice).set("ai_after_episode", aiAfterEpisode).set("locked_budget", lockedBudget).set("locked_fuel", double(lockedFuel));
     Json n;
     n.type = Json::ARRAY;

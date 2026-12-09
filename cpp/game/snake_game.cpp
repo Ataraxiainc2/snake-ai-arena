@@ -33,7 +33,7 @@ constexpr uint32_t BG = 0x0E1216, PANEL = 0x000000, WHITE = 0xFFFFFF, DIM = 0x90
 
 enum Screen { SETUP, KEYBOARD, MATCH, MENU, FINAL };
 
-enum Row { PLAYERS, SNAKES, BOARD, RIVALS, TOUCH, SPEED, FOOD, BUDGET, RANKING, VOICE, AI, NAMES, PLAY, ROWS };
+enum Row { PLAYERS, SNAKES, BOARD, RIVALS, TOUCH, COMEBACK, SPEED, FOOD, BUDGET, RANKING, VOICE, AI, NAMES, PLAY, ROWS };
 
 // Buttons pressed this frame (edges) with auto-repeat on the directions; the stick counts as the d-pad.
 struct Pads {
@@ -185,6 +185,13 @@ struct Game {
                 return s.touch == Settings::TOUCH_300    ? tr("mata desde 300 puntos", "kills from 300 points", "mata a partir de 300 pontos")
                        : s.touch == Settings::TOUCH_AUTO ? tr("automático (según el espacio)", "auto (by the room)", "automático (pelo espaço)")
                                                          : tr("no mata", "never kills", "não mata");
+            case COMEBACK:
+                return s.comeback == Settings::BACK_NEVER
+                           ? tr("queda fuera hasta la próxima ronda", "out until the next round", "fica fora até a próxima rodada")
+                       : s.comeback == Settings::BACK_AUTO
+                           ? tr("automático (vuelve hasta que cae la mitad)", "auto (back until half have fallen)",
+                                "automático (volta até cair a metade)")
+                           : tr("vuelve a jugar", "plays on", "volta a jogar");
             case SPEED: return counted(s.turnsPerSecond, TURNS) + "/s";
             case FOOD:
                 return s.food == Settings::SCARCE   ? tr("escasa", "scarce", "escassa")
@@ -212,6 +219,7 @@ struct Game {
             case BOARD: return tr("Tablero", "Board", "Tabuleiro");
             case RIVALS: return tr("Rivales", "Rivals", "Rivais");
             case TOUCH: return tr("Tocar a otra serpiente", "Touching another snake", "Tocar outra cobra");
+            case COMEBACK: return tr("Después de morir", "After dying", "Depois de morrer");
             case SPEED: return tr("Velocidad", "Speed", "Velocidade");
             case FOOD: return tr("Comida", "Food", "Comida");
             case BUDGET: return tr("Tiempo de pensar", "Thinking budget", "Tempo de pensar");
@@ -244,6 +252,7 @@ struct Game {
                 break;
             case RIVALS: s.dqnOnly = !s.dqnOnly; break;
             case TOUCH: s.touch = (s.touch + d + Settings::TOUCHES) % Settings::TOUCHES; break;
+            case COMEBACK: s.comeback = (s.comeback + d + Settings::COMEBACKS) % Settings::COMEBACKS; break;
             case SPEED: s.turnsPerSecond = cycle(s.turnsPerSecond, Settings::SPEED_CHOICES, d); break;
             case FOOD: s.food = (s.food + d + Settings::FOODS) % Settings::FOODS; break;
             case BUDGET: s.lockedBudget = !s.lockedBudget; break;
@@ -568,11 +577,21 @@ struct Game {
             follow = !follow;
             camSet = false;  // from the head at once, then gliding
         }
-        if ((b & GD_B) && aiUntil > frameNo) aiUntil = 0;  // B puts the AI's comment away
+        // B puts the AI's comment away; with none showing, B at an episode's end ends the match
+        const bool commentShown = aiUntil > frameNo;
+        if ((b & GD_B) && commentShown) aiUntil = 0;
         if (b & GD_LB) showHelp = !showHelp;
         if (b & GD_RB) showStatus = !showStatus;
         bool menuTap = pads.tap && pads.tx > W - 90 && pads.ty < 90;
-        if (m.episodeEnded() && ((b & GD_A) || (pads.tap && !menuTap))) m.goOn();
+        if (m.episodeEnded()) {
+            // the panel's two buttons: next episode on the left, end the match on the right
+            const bool tapEnd = pads.tap && !menuTap && pads.ty >= END_BUTTONS_Y && pads.tx >= W / 2;
+            if (((b & GD_B) && !commentShown) || tapEnd) {
+                endMatch(true);
+                return;
+            }
+            if ((b & GD_A) || (pads.tap && !menuTap)) m.goOn();
+        }
         if ((b & GD_START) || menuTap) {
             screen = MENU;
             menuScroll = 0;
@@ -622,8 +641,10 @@ struct Game {
         for (auto& h : s.humans) {
             if (h.body.empty()) continue;
             int sx, sy;
+            // food under the player's own body stays visible
             for (int cell : h.body)
-                if (cell != h.head && v.place(cell, sx, sy)) c.fill(sx, sy, body, body, h.color);
+                if (cell != h.head && s.cells[size_t(cell)] != WHITE && v.place(cell, sx, sy))
+                    c.fill(sx, sy, body, body, h.color);
             // each segment joined to the next one toward the head, as drawBoard joins every snake
             for (size_t k = 1; k < h.body.size(); k++) {
                 const int lo = std::min(h.body[k], h.body[k - 1]), hi = std::max(h.body[k], h.body[k - 1]);
@@ -717,6 +738,11 @@ struct Game {
             int n = (m.holdFrames() + FPS - 1) / FPS;
             c.text(W / 2, H / 2 - 90, std::to_string(std::max(1, n)), WHITE, Size::DIGITS, Align::CENTER);
         }
+        // a player out of the episode watches until the next one
+        if (!m.episodeEnded() && !s.humans.empty() && s.humans[0].out)
+            c.text(W / 2, 60, fmt(tr("Fuera hasta la próxima ronda · quedan %1", "Out until the next round · %1 left",
+                                     "Fora até a próxima rodada · restam %1"), {num(s.left)}),
+                   WHITE, Size::LARGE, Align::CENTER);
         if (m.episodeEnded()) drawEpisodeEnd(c, s, m.episodeWaitLeftMs());
         drawComment(c);
     }
@@ -817,8 +843,10 @@ struct Game {
         }
     }
 
+    static constexpr int END_W = 960, END_H = 440, END_BUTTONS_Y = (H + END_H) / 2 - 70;
+
     static void drawEpisodeEnd(Canvas& c, const Snapshot& s, int64_t leftMs) {
-        int w = 960, h = 400, x = (W - w) / 2, y = (H - h) / 2;
+        int w = END_W, h = END_H, x = (W - w) / 2, y = (H - h) / 2;
         panel(c, x, y, w, h, 215);
         c.text(W / 2, y + 16, fmt(tr("Fin del episodio %1", "Episode %1 is over", "Fim do episódio %1"), {std::to_string(s.episode)}), GOLD,
                Size::TITLE, Align::CENTER);
@@ -833,11 +861,16 @@ struct Game {
         // the players further down, too
         for (auto& r : s.standings)
             if (r.place > 6 && r.snake < int(s.humans.size())) line(r, s.colors[size_t(r.snake)]);
-        c.text(W / 2, y + h - 40,
-               fmt(tr("A o toque: siguiente episodio (sigue solo en %1 s)", "A or a tap: next episode (goes on by itself in %1 s)",
-                      "A ou toque: próximo episódio (segue sozinho em %1 s)"),
+        // two buttons: go on (by itself when the wait ends) or end the match
+        const int by = END_BUTTONS_Y + 8, bw = w / 2 - 50, bh = 50;
+        c.blend(x + 30, by, bw, bh, ACCENT, 60);
+        c.blend(W / 2 + 20, by, bw, bh, RED, 60);
+        c.text(x + 30 + bw / 2, by + 10,
+               fmt(tr("A: siguiente episodio (%1 s)", "A: next episode (%1 s)", "A: próximo episódio (%1 s)"),
                    {std::to_string(std::max<int64_t>(0, leftMs / 1000))}),
-               DIM, Size::TEXT, Align::CENTER);
+               WHITE, Size::TEXT, Align::CENTER);
+        c.text(W / 2 + 20 + bw / 2, by + 10, tr("B: terminar la partida", "B: end the match", "B: encerrar a partida"), WHITE,
+               Size::TEXT, Align::CENTER);
     }
 
     // ---- the game menu: every snake's standings, go on or end ----

@@ -40,6 +40,7 @@ struct Snapshot {
     std::vector<uint8_t> links;
     struct Human {
         int head = -1, dir = 0, score = 0, episodeBest = 0;
+        bool out = false;  // out of the episode until the next one
         uint32_t color = 0, headColor = 0;
         std::string name;
         std::vector<int> body;  // its cells, head first (drawn again on top, so the player always sees it whole)
@@ -48,6 +49,7 @@ struct Snapshot {
     int64_t turn = 0;
     int episode = 1, snakes = 0, tactics = 0, dqn = 0;
     int rivalsKillAt = 0;  // the score from which touching another snake kills (Rules::NEVER: never)
+    int left = 0;          // snakes on the board (all of them but those out of the episode)
     double turnsPerSecond = 0, tickMs = 0, decideMs = 0;
     std::string budget;
     int thermal = -1;

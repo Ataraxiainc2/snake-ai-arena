@@ -11,11 +11,13 @@ static const char* USAGE = R"(Snake Battle Royale - C++ arena (same game as SNAK
                               the safe-subset checker, then 216 random positions and a 400-snake crowd
   run   [--hours H | --ticks N] [--round-minutes M] [--snakes N] [--foods N] [--cells WxH] [--fps F (0 = max)]
         [--threads T] [--fuel F] [--seed S] [--refs] [--ref-copies K] [--no-dqn] [--save-minutes M]
-        [--bundle FILE] [--out DIR]
+        [--bundle FILE] [--out DIR] [--rivals-kill-at N|never]
+        [--comeback always|never|auto]
                               unattended tournament of the tactics bundle with learning DQN snakes; writes
                               DIR/telemetry.json and DIR/q_tables.bin (default DIR: build/run)
   bench [--snakes 400] [--cells 390x180] [--threads T] [--dqn N] [--warmup W] [--ticks T] [--seed S]
-        [--digest N] [--no-files] [--no-time-limit] [--fuel F] [--ref NAME] [--fill-loaded]
+        [--digest N] [--no-files] [--no-time-limit] [--fuel F] [--ref NAME] [--fill-loaded] [--rivals-kill-at N|never]
+        [--comeback always|never|auto]
                               a real game at full speed, timed; --digest N prints a CRC of the game every N turns
 
   Bundles: --bundle (default build/bundles/tactics), --refs-bundle (default build/bundles/reference), built by

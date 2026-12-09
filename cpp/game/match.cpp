@@ -27,6 +27,7 @@ constexpr int64_t BLINK_MS = 400;
 constexpr double MAX_BACKLOG = 2;       // turns granted but not played yet
 constexpr int64_t KEEP_TURNS = 30;      // how often the game thread keeps a copy of the match for save states
 constexpr uint32_t FOOD = 0xFFFFFF, ALERT = 0xFF3232;
+constexpr const char* COMEBACK_NAMES[] = {"always", "never", "auto"};  // Settings::Comeback in the telemetry
 constexpr const char* QTABLES = "q_tables.bin";
 constexpr const char* KOTLIN_QTABLES = "q_tables_kotlin.bin";  // what the Kotlin game saved: learning carries over
 
@@ -153,6 +154,7 @@ bool Match::prepare() {
     cfg.budgetNanos = budget_.callNanos;
     cfg.threads = plan_.threads;
     cfg.rivalsKillAt = Settings::rivalsKillAt(settings_.touch, width, height, snakes);
+    cfg.comeback = settings_.comeback;
     brain_ = std::make_unique<sbr::Brain>(seed_);
     arena_ = std::make_unique<sbr::Arena>(cfg, tactics, brain_.get());
     std::string q = saveDir_ + "/" + QTABLES;
@@ -323,7 +325,6 @@ void Match::publish(bool standings) {
     s->width = a.width;
     s->height = a.height;
     s->cells.assign(size_t(a.cells), 0);
-    for (int i = 0; i < a.foodCount(); i++) s->cells[size_t(a.foods[size_t(i)])] = FOOD;
     // a head flashes red while a rule changes for its snake, as in SNAKES.py
     bool blink = (playMs_ / BLINK_MS) % 2 == 0;
     s->links.assign(size_t(a.cells), 0);
@@ -343,18 +344,25 @@ void Match::publish(bool standings) {
             s->cells[size_t(cell)] = look.body;
             if (sn.body[k - 1] >= 0) join(cell, sn.body[k - 1]);
         }
-        int head = sn.body.head();
+        int head = sn.alive ? sn.body.head() : -1;  // a snake out of the episode is not on the board
         if (head >= 0) {
             s->cells[size_t(head)] = blink && (sn.warning || a.frame < sn.flashUntil) ? ALERT : look.head;
             s->links[size_t(head)] |= Snapshot::HEAD_CELL;
         }
+        if (sn.alive) s->left++;
         if (sn.kind == sbr::Kind::TACTIC) s->tactics++;
         if (sn.kind == sbr::Kind::DQN) s->dqn++;
+    }
+    // food on top of the bodies (snakes overlap, and a dead snake leaves food under the living): everyone sees it
+    for (int i = 0; i < a.foodCount(); i++) {
+        int f = a.foods[size_t(i)];
+        if (!(s->links[size_t(f)] & Snapshot::HEAD_CELL)) s->cells[size_t(f)] = FOOD;
     }
     for (int i = 0; i < humans_; i++) {
         const sbr::Snake& sn = *a.snakes[size_t(i)];
         Snapshot::Human h;
         h.head = sn.alive ? sn.body.head() : -1;
+        h.out = !sn.alive;
         h.dir = sn.dir;
         h.score = sn.score;
         h.episodeBest = sn.episodeBest;
@@ -430,6 +438,7 @@ void Match::save(bool episodeEnded) {
                                {"turns_per_second", std::to_string(settings_.turnsPerSecond)},
                                {"dqn_only", settings_.dqnOnly ? "true" : "false"},
                                {"rivals_kill_at", rivalsKillAtJson()},
+                               {"comeback", json(std::string(COMEBACK_NAMES[settings_.comeback]))},
                                {"threads", std::to_string(budget_.threads)},
                                {"fuel_per_call", std::to_string(budget_.perCall)},
                                {"fuel_per_ms", json(budget_.fuelPerMs)},
@@ -464,6 +473,7 @@ Json Match::finish(bool record) {
     const sbr::Arena& a = *arena_;
     r.set("date", startedAt_).set("ended", localTime()).set("play_seconds", double(playMs_ / 1000));
     r.set("rivals_kill_at", Json::parse(rivalsKillAtJson()));
+    r.set("comeback", COMEBACK_NAMES[settings_.comeback]);
     r.set("turns", double(a.frame)).set("episodes", double(a.episode + 1)).set("snakes", double(a.snakes.size()));
     r.set("board", std::to_string(a.width) + "x" + std::to_string(a.height)).set("seed", double(seed_));
     r.set("turns_per_second", double(settings_.turnsPerSecond));
