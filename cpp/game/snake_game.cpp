@@ -223,8 +223,11 @@ struct Game {
                 s.humans = (s.humans + d + 5) % 5;
                 namePlayer = std::min(namePlayer, std::max(0, s.humans - 1));
                 break;
-            case SNAKES: s.snakes = cycle(s.snakes, Settings::SNAKE_CHOICES, d); break;
-            case BOARD: s.board = (s.board + d + Settings::BOARDS) % Settings::BOARDS; break;
+            case SNAKES: s.snakes = cycle(s.snakes, Settings::snakeChoices(s.board), d); break;
+            case BOARD:
+                s.board = (s.board + d + Settings::BOARDS) % Settings::BOARDS;
+                s.fitSnakes();
+                break;
             case RIVALS: s.dqnOnly = !s.dqnOnly; break;
             case SPEED: s.turnsPerSecond = cycle(s.turnsPerSecond, Settings::SPEED_CHOICES, d); break;
             case FOOD: s.food = (s.food + d + Settings::FOODS) % Settings::FOODS; break;

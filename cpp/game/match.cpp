@@ -284,8 +284,11 @@ void Match::step() {
     if (countdown_ && hold_ <= 0) countdown_ = false;
     a.tick();
     ticks_++;
-    tickNanos_ += a.lastTickNanos;
-    tickNanosMax_ = std::max<int64_t>(tickNanosMax_, a.lastTickNanos);
+    // the episode-end wait runs inside the turn (Arena::tick calls beforeNewEpisode): it is not the turn's time
+    int64_t turnNanos = std::max<int64_t>(0, a.lastTickNanos - waitedNanos_);
+    waitedNanos_ = 0;
+    tickNanos_ += turnNanos;
+    tickNanosMax_ = std::max<int64_t>(tickNanosMax_, turnNanos);
     int64_t now = playMs_;
     watch_->take(events_, now);
     windowTurns_++;
@@ -395,7 +398,9 @@ void Match::beforeNewEpisode() {
     goOn_ = false;
     waitLeft_ = EPISODE_WAIT_MS;
     episodeEnd_ = true;
+    int64_t waitStart = steadyNs();
     cv_.wait(l, [this] { return stopping_ || goOn_ || waitLeft_ <= 0; });
+    waitedNanos_ += steadyNs() - waitStart;
     episodeEnd_ = false;
     credits_ = 0;
 }

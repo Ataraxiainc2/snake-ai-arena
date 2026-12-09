@@ -164,6 +164,7 @@ private:
     // game thread only
     int lastEpisode_ = -1;
     int64_t windowStart_ = 0, windowTurns_ = 0, standingsAt_ = 0, savedAt_ = 0, refreshedAt_ = 0;
+    int64_t waitedNanos_ = 0;  // the episode-end wait inside the turn being played: not the turn's own time
     int64_t tickNanos_ = 0, tickNanosMax_ = 0, ticks_ = 0;  // every turn played: its time, for the record
     double tps_ = 0;
     std::vector<sbr::Standings::Row> standings_;

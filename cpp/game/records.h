@@ -28,6 +28,12 @@ struct Settings {
     std::array<std::string, 4> names;
 
     static const std::vector<int> SNAKE_CHOICES, SPEED_CHOICES;
+    // The most snakes a board holds: they start side by side on its middle row, one per column, with the edge
+    // columns free (AUTO: the largest board). The menu offers SNAKE_CHOICES below it and this number last.
+    static int maxSnakes(int board);
+    static std::vector<int> snakeChoices(int board);
+    // After the board changed: the snake count stays among that board's choices (the largest one not above it).
+    void fitSnakes();
     static constexpr int MAX_NAME = 16;
     static void boardSize(int board, int& w, int& h);
     static double foodPerSnake(int food);

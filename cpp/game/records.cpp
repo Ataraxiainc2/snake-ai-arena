@@ -8,7 +8,7 @@
 
 namespace game {
 
-const std::vector<int> Settings::SNAKE_CHOICES{0, 10, 20, 50, 100, 200, 400};
+const std::vector<int> Settings::SNAKE_CHOICES{0, 10, 20, 50, 100, 200};
 const std::vector<int> Settings::SPEED_CHOICES{5, 10, 15, 20, 30};
 
 void Settings::boardSize(int board, int& w, int& h) {
@@ -16,6 +16,29 @@ void Settings::boardSize(int board, int& w, int& h) {
     static const int SIZES[BOARDS][2] = {{0, 0}, {130, 60}, {195, 90}, {260, 120}, {390, 180}};
     w = SIZES[std::clamp(board, 0, BOARDS - 1)][0];
     h = SIZES[std::clamp(board, 0, BOARDS - 1)][1];
+}
+
+int Settings::maxSnakes(int board) {
+    int w, h;
+    boardSize(board == AUTO ? BOARDS - 1 : board, w, h);
+    return w - 2;
+}
+
+std::vector<int> Settings::snakeChoices(int board) {
+    int most = maxSnakes(board);
+    std::vector<int> v;
+    for (int n : SNAKE_CHOICES)
+        if (n < most) v.push_back(n);
+    v.push_back(most);
+    return v;
+}
+
+void Settings::fitSnakes() {
+    if (snakes == 0) return;
+    int fit = 0;
+    for (int n : snakeChoices(board))
+        if (n <= snakes) fit = n;
+    snakes = fit;
 }
 
 double Settings::foodPerSnake(int food) { return food == SCARCE ? 0.4 : food == PLENTY ? 1.6 : 0.8; }
@@ -30,9 +53,10 @@ Settings Settings::fromJson(const Json& j) {
     Settings s;
     if (j.type != Json::OBJECT) return s;
     s.humans = std::clamp(int(j.num("humans", s.humans)), 0, 4);
-    int n = int(j.num("snakes", 0));
-    if (std::find(SNAKE_CHOICES.begin(), SNAKE_CHOICES.end(), n) != SNAKE_CHOICES.end()) s.snakes = n;
     s.board = std::clamp(int(j.num("board", AUTO)), 0, BOARDS - 1);
+    // a count the board cannot hold (the 400 of older versions) becomes the most it holds
+    s.snakes = std::clamp(int(j.num("snakes", 0)), 0, maxSnakes(s.board));
+    s.fitSnakes();
     s.dqnOnly = j.flag("dqn_only");
     int tps = int(j.num("turns_per_second", 15));
     if (std::find(SPEED_CHOICES.begin(), SPEED_CHOICES.end(), tps) != SPEED_CHOICES.end()) s.turnsPerSecond = tps;
