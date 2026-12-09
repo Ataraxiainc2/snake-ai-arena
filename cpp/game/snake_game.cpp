@@ -1105,7 +1105,7 @@ void reset(void* g) {
     game->screen = SETUP;
 }
 
-// The match saves at each episode's end, every 5 minutes of play and when it ends; the setup when it changes.
+// The match saves at each episode's end, every minute of play and when it ends; the setup when it changes.
 void save(void* g) {
     Game* game = static_cast<Game*>(g);
     game->settings.save(game->saveDir + "/settings.json");
