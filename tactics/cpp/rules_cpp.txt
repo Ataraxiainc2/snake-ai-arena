@@ -6,7 +6,8 @@ on the organizer's PC and on phones, and the game is identical everywhere. The h
  - Read anything in this repository; nothing outside it.
  - Write only your own file (an empty one with your name may exist: fill it). Create, rename or delete nothing else.
  - Run nothing (no build, check, game or tests): the organizer runs and checks everything. Exception: agents whose
-   file carries the _NAI tag work in the organizer's own sessions and test their own file as section 9 says.
+   file carries the _NAI tag, and agents the organizer's prompt invites to test on his PC, test their own file as
+   section 9 says. Nobody commits, pushes, or touches a phone: the organizer does.
  - Name: Lab-Model[_Effort][_TAG]. Lab = who made the model (OpenAI, Anthropic, Google, xAI, DeepSeek, MoonshotAI...),
    never the host or tool. Example: MoonshotAI-Kimi_K3_High.cpp.
  - Copying rivals is allowed; the goal is to win, not to tie.
@@ -233,8 +234,8 @@ private:
     }
 };
 
-9. TESTING YOUR OWN FILE (_NAI agents only; everyone else runs nothing)
- From cpp/ on the organizer's PC, after `py -3.15 tools/build.py` (builds build/pc/sbr.exe):
+9. TESTING YOUR OWN FILE (_NAI agents and agents invited to test; everyone else runs nothing)
+ From cpp/ on the organizer's PC; build/pc/sbr.exe is built (`py -3.15 tools/build.py` only if it is missing):
  - Copy tactics/cpp/*.cpp to a folder of your own under cpp/build/test/ and edit your file there; tactics/cpp gets
    your file only once it wins. Never edit or test changes to another agent's file.
  - Check and bundle: py -3.15 tools/sbr_build.py --target pc --out build/test/NAME.dll build/test/FOLDER
