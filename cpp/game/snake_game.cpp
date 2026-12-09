@@ -90,12 +90,16 @@ void panel(Canvas& c, int x, int y, int w, int h, int alpha = 200) {
     c.frame(x, y, w, h, 2, 0x37474F);
 }
 
-// The name keyboard: KEY_ROWS rows of KEY_COLS characters, then a row of three wide keys (space, delete, done).
-const char* const KEYS[] = {"ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "abcdefghijklm", "nopqrstuvwxyz",
-                            "0123456789.-_'", "ÁÉÍÓÚÜÑÇÃÕáéíó", "úüñçãõâêôà¡¿"};
-constexpr int KEY_ROWS = 7, KEY_COLS = 14, KEY_W = 74, KEY_H = 52;
+// The name keyboard: letters only, KEY_ROWS rows of up to KEY_COLS, in capitals or small letters (Shift), then a row
+// of four wide keys: Shift, space, delete, done.
+const char* const UPPER[] = {"ABCDEFGHIJKLM", "NÑOPQRSTUVWXY", "ZÁÉÍÓÚÜÇÃÕ"};
+const char* const LOWER[] = {"abcdefghijklm", "nñopqrstuvwxy", "záéíóúüçãõ"};
+constexpr int KEY_ROWS = 3, KEY_COLS = 13, KEY_W = 110, KEY_H = 84;
+const char* const SHIFT = "shift";
 const char* const DELETE = "⌫";
 const char* const DONE = "OK";
+// The last row's keys: where each starts and how many columns it spans.
+constexpr int WIDE_START[4] = {0, 3, 7, 10}, WIDE_SPAN[4] = {3, 4, 3, 3};
 
 struct Game {
     const gd_host* host;
@@ -107,6 +111,11 @@ struct Game {
     Screen screen = SETUP;
     int row = PLAY, namePlayer = 0;
     int kbRow = 0, kbCol = 0, kbPlayer = 0;
+    bool kbUpper = true;  // capitals: by Shift (until pressed again), or for one letter at a word's start
+    bool kbAuto = true;   // kbUpper is the word's first capital, set by the keyboard itself
+    // What the match shows over the board, each switched by a shoulder button: LB the buttons' help and the players'
+    // points, RB the line of turns, episode, snakes and speed.
+    bool showHelp = true, showStatus = true;
     std::string kbText;
     int menuScroll = 0, menuButton = 0;
     int finalScroll = 0;
@@ -250,6 +259,7 @@ struct Game {
             kbPlayer = namePlayer;
             kbText = settings.names[size_t(kbPlayer)];
             kbRow = kbCol = 0;
+            kbUpper = kbAuto = kbText.empty() || kbText.back() == ' ';
             screen = KEYBOARD;
         } else {
             change(r, 1);
@@ -328,12 +338,12 @@ struct Game {
     // ---- name keyboard ----
 
     static int keyX(int col) { return (W - KEY_COLS * KEY_W) / 2 + col * KEY_W; }
-    static int keyY(int r) { return 170 + r * KEY_H; }
+    static int keyY(int r) { return 180 + r * KEY_H; }
 
-    // The key at a row and column; the last row's three keys span 5, 5 and 4 columns.
-    static std::string keyAt(int r, int col) {
-        if (r == KEY_ROWS) return col < 5 ? " " : col < 10 ? DELETE : DONE;
-        std::string keys = KEYS[r];
+    // The key at a row and column (empty past a row's last letter); the last row's wide keys by WIDE_START.
+    std::string keyAt(int r, int col) const {
+        if (r == KEY_ROWS) return col < WIDE_START[1] ? SHIFT : col < WIDE_START[2] ? " " : col < WIDE_START[3] ? DELETE : DONE;
+        std::string keys = kbUpper ? UPPER[r] : LOWER[r];
         size_t i = 0;
         for (int k = 0; i < keys.size(); k++) {
             size_t start = i;
@@ -348,12 +358,18 @@ struct Game {
             settings.names[size_t(kbPlayer)] = kbText;
             settings.save(saveDir + "/settings.json");
             screen = SETUP;
+        } else if (k == SHIFT) {
+            kbUpper = !kbUpper;
+            kbAuto = false;
         } else if (k == DELETE) {
             size_t i = kbText.size();
             while (i > 0 && (static_cast<unsigned char>(kbText[i - 1]) & 0xC0) == 0x80) i--;  // UTF-8 continuation bytes
             if (i > 0) kbText.erase(i - 1);
+            if (kbText.empty()) kbUpper = kbAuto = true;
         } else if (!k.empty() && Canvas::length(kbText) < Settings::MAX_NAME) {
             kbText += k;
+            if (k == " " && !kbUpper) kbUpper = kbAuto = true;  // a capital starts each word
+            else if (k != " " && kbAuto) kbUpper = kbAuto = false;
         }
     }
 
@@ -363,8 +379,12 @@ struct Game {
         if (b & GD_DOWN) kbRow = (kbRow + 1) % (KEY_ROWS + 1);
         if (b & GD_LEFT) kbCol = (kbCol + KEY_COLS - 1) % KEY_COLS;
         if (b & GD_RIGHT) kbCol = (kbCol + 1) % KEY_COLS;
+        // the letter rows are not all as long: a column past a row's end moves to its last key
+        if (b & (GD_UP | GD_DOWN | GD_LEFT | GD_RIGHT))
+            while (kbCol > 0 && keyAt(kbRow, kbCol).empty()) kbCol--;
         if (b & GD_A) press(keyAt(kbRow, kbCol));
-        if (b & (GD_B | GD_X)) press(DELETE);
+        if (b & GD_B) press(DELETE);
+        if (b & GD_X) press(SHIFT);
         if (b & GD_Y) press(" ");
         if (b & GD_START) press(DONE);
         if (!pads.tap) return;
@@ -390,20 +410,23 @@ struct Game {
                 if (k.empty()) continue;
                 bool sel = r == kbRow && col == kbCol;
                 c.fill(keyX(col) + 3, keyY(r) + 3, KEY_W - 6, KEY_H - 6, sel ? ACCENT : 0x26323A);
-                c.text(keyX(col) + KEY_W / 2, keyY(r) + 12, k, WHITE, Size::LARGE, Align::CENTER);
+                c.text(keyX(col) + KEY_W / 2, keyY(r) + 16, k, WHITE, Size::TITLE, Align::CENTER);
             }
         }
-        const int starts[3] = {0, 5, 10}, spans[3] = {5, 5, 4};
-        const std::string names[3] = {tr("espacio", "space", "espaço"), DELETE, tr("listo", "done", "pronto")};
-        for (int i = 0; i < 3; i++) {
-            bool sel = kbRow == KEY_ROWS && keyAt(KEY_ROWS, kbCol) == keyAt(KEY_ROWS, starts[i]);
-            int x = keyX(starts[i]), y = keyY(KEY_ROWS);
-            c.fill(x + 3, y + 3, spans[i] * KEY_W - 6, KEY_H - 6, sel ? ACCENT : 0x26323A);
-            c.text(x + spans[i] * KEY_W / 2, y + 12, names[i], WHITE, Size::LARGE, Align::CENTER);
+        const std::string names[4] = {kbUpper ? tr("Mayús", "Shift", "Maiúsc") : tr("mayús", "shift", "maiúsc"),
+                                      tr("espacio", "space", "espaço"), tr("borrar", "delete", "apagar"),
+                                      tr("listo", "done", "pronto")};
+        for (int i = 0; i < 4; i++) {
+            bool sel = kbRow == KEY_ROWS && kbCol >= WIDE_START[i] && kbCol < WIDE_START[i] + WIDE_SPAN[i];
+            int x = keyX(WIDE_START[i]), y = keyY(KEY_ROWS);
+            uint32_t color = sel ? ACCENT : i == 0 && kbUpper ? 0x37474F : 0x26323A;
+            c.fill(x + 3, y + 3, WIDE_SPAN[i] * KEY_W - 6, KEY_H - 6, color);
+            c.text(x + WIDE_SPAN[i] * KEY_W / 2, y + 22, names[i], WHITE, Size::LARGE, Align::CENTER);
         }
         c.text(W / 2, H - 30,
-               tr("A: escribir · B: borrar · Y: espacio · Start: listo", "A: type · B: delete · Y: space · Start: done",
-                  "A: escrever · B: apagar · Y: espaço · Start: pronto"),
+               tr("A: escribir · B: borrar · X: mayúsculas · Y: espacio · Start: listo",
+                  "A: type · B: delete · X: capitals · Y: space · Start: done",
+                  "A: escrever · B: apagar · X: maiúsculas · Y: espaço · Start: pronto"),
                DIM, Size::TEXT, Align::CENTER);
     }
 
@@ -540,6 +563,8 @@ struct Game {
             camSet = false;  // from the head at once, then gliding
         }
         if ((b & GD_B) && aiUntil > frameNo) aiUntil = 0;  // B puts the AI's comment away
+        if (b & GD_LB) showHelp = !showHelp;
+        if (b & GD_RB) showStatus = !showStatus;
         bool menuTap = pads.tap && pads.tx > W - 90 && pads.ty < 90;
         if (m.episodeEnded() && ((b & GD_A) || (pads.tap && !menuTap))) m.goOn();
         if ((b & GD_START) || menuTap) {
@@ -647,36 +672,40 @@ struct Game {
             c.paragraph(W / 2 - textWidth / 2, y + 3, textWidth, msg.text, msg.color, Size::TEXT, Align::CENTER);
             y += height + 2;
         }
-        // the players' points, bottom left, and the buttons that find their snakes
-        const int scoreH = Canvas::lineHeight(Size::TITLE) + 4;
-        int py = H - 6 - int(s.humans.size()) * scoreH;
-        if (!s.humans.empty()) {
+        // the players' points, bottom left, and the buttons that find their snakes: small, over a see-through band
+        // that leaves the board visible (LB hides them)
+        const int scoreH = Canvas::lineHeight(Size::TEXT) + 2;
+        int py = H - 4 - int(s.humans.size()) * scoreH;
+        if (!s.humans.empty() && showHelp) {
             std::string hint = std::string(tr("Y: buscar tu serpiente · X: ", "Y: find your snake · X: ", "Y: achar sua cobra · X: ")) +
                                (follow ? tr("ver todo el tablero", "whole board", "ver o tabuleiro todo")
-                                       : tr("acercar la cámara", "zoom in", "aproximar a câmera"));
-            const int hh = Canvas::lineHeight(Size::LARGE) + 4;
-            c.blend(4, py - hh - 2, Canvas::textWidth(hint, Size::LARGE) + 14, hh, PANEL, 210);
-            c.text(11, py - hh, hint, WHITE, Size::LARGE);
+                                       : tr("acercar la cámara", "zoom in", "aproximar a câmera")) +
+                               tr(" · LB: ocultar", " · LB: hide", " · LB: ocultar");
+            const int hh = Canvas::lineHeight(Size::SMALL) + 2;
+            c.blend(4, py - hh - 1, Canvas::textWidth(hint, Size::SMALL) + 10, hh, PANEL, 110);
+            c.text(9, py - hh, hint, 0xE0E6EA, Size::SMALL);
         }
         for (auto& h : s.humans) {
+            if (!showHelp) break;
             std::string t = h.name + ": " + std::to_string(h.score);
             if (h.episodeBest > h.score)
                 t += fmt(tr(" (mejor del episodio %1)", " (episode best %1)", " (melhor do episódio %1)"), {std::to_string(h.episodeBest)});
-            c.blend(4, py - 2, Canvas::textWidth(t, Size::TITLE) + 14, scoreH, PANEL, 210);
-            c.text(11, py, t, h.color, Size::TITLE);
+            c.blend(4, py - 1, Canvas::textWidth(t, Size::TEXT) + 10, scoreH, PANEL, 110);
+            c.text(9, py, t, h.color, Size::TEXT);
             py += scoreH;
         }
-        // bottom right: how the device keeps up
+        // bottom right: how the device keeps up, faint (RB hides it)
         std::string hud = fmt(tr("turno %1 · episodio %2 · %3 · %4 turnos/s · turno %5 ms · %6",
                                  "turn %1 · episode %2 · %3 · %4 turns/s · turn %5 ms · %6",
                                  "turno %1 · episódio %2 · %3 · %4 turnos/s · turno %5 ms · %6"),
                               {num(s.turn), std::to_string(s.episode), counted(s.snakes, game::SNAKES), fixed(s.turnsPerSecond, 1),
                                fixed(s.tickMs, 1), s.budget});
-        const int hudH = Canvas::lineHeight(Size::TEXT) + 4;
-        int hw = Canvas::textWidth(hud, Size::TEXT);
-        c.blend(W - hw - 16, H - hudH - 4, hw + 14, hudH, PANEL, 210);
-        c.text(W - 9, H - hudH - 2, hud, 0xD8E0E4, Size::TEXT, Align::RIGHT);
-        for (int i = 0; i < 3; i++) c.fill(W - 56, 18 + i * 10, 32, 4, DIM);  // the game menu, for a finger
+        if (showStatus) {
+            const int hudH = Canvas::lineHeight(Size::SMALL) + 2;
+            int hw = Canvas::textWidth(hud, Size::SMALL);
+            c.blend(W - hw - 12, H - hudH - 2, hw + 10, hudH, PANEL, 60);
+            c.text(W - 7, H - hudH - 1, hud, 0x6E7C84, Size::SMALL, Align::RIGHT);
+        }
         if (m.settings().showRanking && !s.standings.empty()) drawRanking(c, s);
         if (m.countdown() && hold) {
             int n = (m.holdFrames() + FPS - 1) / FPS;

@@ -74,7 +74,7 @@ int main() {
             a.snakes[size_t(i + 1)]->name = tactics[i];
             a.snakes[size_t(i + 1)]->kind = sbr::Kind::TACTIC;
         }
-        a.snakes.back()->name = "Philosopher_184";  // a learner past the philosophers' list
+        a.snakes.back()->name = "Philosopher_184";  // a learner past the philosophers' list (a writer on screen)
         for (auto& s : a.snakes) {
             s->score = 1267 + s->id;
             s->episodeBest = 54321;
@@ -95,7 +95,7 @@ int main() {
         ctx.players = &players;
         ctx.colors = &colors;
         ctx.nameOf = [](const sbr::Snake& s) {
-            return s.kind == sbr::Kind::HUMAN ? std::string("Dan") : s.kind == sbr::Kind::DQN ? "DQN " + philosopher(s.name) : s.name;
+            return s.kind == sbr::Kind::HUMAN ? std::string("Dan") : s.kind == sbr::Kind::DQN ? "DQN " + writer(s.name) : s.name;
         };
         ctx.playerName = [](int) { return std::string("Dan"); };
         ctx.humans = 1;

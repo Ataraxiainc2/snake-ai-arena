@@ -6,27 +6,68 @@
 #include <ctime>
 #include <vector>
 
+#include "rules.h"
+
 namespace game {
 
 namespace {
 
 Lang current = Lang::EN;
 
-const char* const SPANISH[][2] = {
-    {"Aristotle", "Aristóteles"}, {"Plato", "Platón"}, {"Socrates", "Sócrates"}, {"Aquinas", "Tomás de Aquino"},
-    {"Confucius", "Confucio"}, {"Laozi", "Lao-Tse"}, {"Epicurus", "Epicuro"}, {"Lucretius", "Lucrecio"},
-    {"Marcus Aurelius", "Marco Aurelio"}, {"Seneca", "Séneca"}, {"Epictetus", "Epicteto"}, {"Plotinus", "Plotino"},
-    {"Protagoras", "Protágoras"}, {"Parmenides", "Parménides"}, {"Empedocles", "Empédocles"},
-    {"Anaximander", "Anaximandro"},
+// The learning snakes as the phone shows and says them: writers' surnames, read well in Spanish, English and
+// Portuguese. The engine keeps its own names (the saved learning and the telemetry use them).
+const char* const WRITERS[] = {
+    "Cervantes", "Borges", "Cortázar", "Neruda", "Fuentes", "Rulfo", "Onetti", "Sábato", "Bioy", "Arlt", "Lugones",
+    "Darío", "Martí", "Lezama", "Carpentier", "Asturias", "Allende", "Bolaño", "Donoso", "Skármeta", "Vargas",
+    "Benedetti", "Galeano", "Quiroga", "Storni", "Ibarbourou", "Agustini", "Vallejo", "Arguedas", "Ribeyro", "Isaacs",
+    "Carrasquilla", "Mutis", "Pombo", "Gallegos", "Uslar", "Otero", "Garmendia", "Montejo", "Sabines", "Pacheco",
+    "Monsiváis", "Poniatowska", "Castellanos", "Arreola", "Revueltas", "Azuela", "Guzmán", "Villaurrutia", "Gorostiza",
+    "Pellicer", "Huidobro", "Lihn", "Parra", "Zurita", "Teillier", "Sepúlveda", "Coloane", "Lorca", "Machado",
+    "Unamuno", "Baroja", "Azorín", "Galdós", "Bécquer", "Espronceda", "Zorrilla", "Larra", "Quevedo", "Góngora",
+    "Calderón", "Manrique", "Alarcón", "Alberti", "Salinas", "Guillén", "Cernuda", "Aleixandre", "Hernández", "Celaya",
+    "Delibes", "Cela", "Matute", "Laforet", "Goytisolo", "Marsé", "Marías", "Cercas", "Landero", "Millás", "Saramago",
+    "Pessoa", "Camões", "Queirós", "Torga", "Garrett", "Herculano", "Cesário", "Amado", "Lispector", "Drummond",
+    "Bandeira", "Meireles", "Fonseca", "Alencar", "Bilac", "Azevedo", "Shakespeare", "Milton", "Chaucer", "Austen",
+    "Dickens", "Bronte", "Eliot", "Hardy", "Woolf", "Joyce", "Orwell", "Huxley", "Wells", "Kipling", "Conrad",
+    "Stevenson", "Wilde", "Yeats", "Beckett", "Heaney", "Swift", "Defoe", "Fielding", "Sterne", "Byron", "Shelley",
+    "Keats", "Wordsworth", "Coleridge", "Blake", "Tennyson", "Browning", "Hopkins", "Auden", "Larkin", "Plath",
+    "Tolkien", "Christie", "Sayers", "Doyle", "Carroll", "Barrie", "Milne", "Dahl", "Rowling", "Pratchett", "Gaiman",
+    "McEwan", "Ishiguro", "Rushdie", "Naipaul", "Lessing", "Murdoch", "Spark", "Greene", "Waugh", "Forster", "Lawrence",
+    "Maugham", "Golding", "Burgess", "Amis", "Barnes", "Byatt", "Mantel", "Atwood", "Munro", "Ondaatje", "Twain", "Poe",
+    "Hawthorne", "Melville", "Whitman", "Dickinson", "Thoreau", "Emerson", "London", "Steinbeck", "Hemingway",
+    "Faulkner", "Fitzgerald", "Salinger", "Kerouac", "Vonnegut", "Bradbury", "Asimov", "Heinlein", "Morrison",
+    "Angelou", "Baldwin", "Ellison", "Updike", "Bellow", "Mailer", "Capote", "Albee", "Pound", "Stevens", "Ginsberg",
+    "Bukowski", "Carver", "Cheever", "McCarthy", "DeLillo", "Pynchon", "Auster", "Franzen", "Chabon", "Oates", "Didion",
+    "Sontag", "Tartt", "Saunders", "Lahiri", "Cisneros", "Alvarez", "Anaya", "Erdrich", "Silko", "Momaday", "Harjo",
+    "Hugo", "Balzac", "Flaubert", "Zola", "Stendhal", "Dumas", "Verne", "Maupassant", "Proust", "Gide", "Camus",
+    "Sartre", "Beauvoir", "Colette", "Duras", "Yourcenar", "Céline", "Malraux", "Baudelaire", "Rimbaud", "Verlaine",
+    "Mallarmé", "Apollinaire", "Breton", "Eluard", "Aragon", "Prévert", "Ponge", "Queneau", "Perec", "Modiano",
+    "Ernaux", "Houellebecq", "Moliere", "Racine", "Corneille", "Rabelais", "Montaigne", "Voltaire", "Diderot",
+    "Rousseau", "Laclos", "Marivaux", "Musset", "Vigny", "Lamartine", "Nerval", "Gautier", "Goethe", "Schiller",
+    "Heine", "Holderlin", "Novalis", "Kleist", "Büchner", "Fontane", "Mann", "Hesse", "Kafka", "Rilke", "Brecht",
+    "Musil", "Doblin", "Zweig", "Grass", "Boll", "Frisch", "Dürrenmatt", "Handke", "Jelinek", "Bernhard", "Sebald",
+    "Süskind", "Kastner", "Celan", "Bachmann", "Seghers", "Walser", "Kehlmann", "Hoffmann", "Dante", "Petrarca",
+    "Boccaccio", "Ariosto", "Tasso", "Leopardi", "Manzoni", "Verga", "Pirandello", "Svevo", "Pavese", "Calvino", "Eco",
+    "Moravia", "Morante", "Ginzburg", "Montale", "Ungaretti", "Quasimodo", "Pasolini", "Sciascia", "Buzzati",
+    "Tabucchi", "Baricco", "Ferrante", "Collodi", "Salgari", "Lampedusa", "Gadda", "Saba", "Pascoli", "Tolstói",
+    "Dostoyevski", "Chéjov", "Pushkin", "Gógol", "Turguénev", "Lérmontov", "Gorki", "Bulgákov", "Pasternak", "Ajmátova",
+    "Tsvetáieva", "Mandelstam", "Nabokov", "Solzhenitsyn", "Bábel", "Platónov", "Sholojov", "Brodsky", "Bunin",
+    "Goncharov", "Leskov", "Zamiátin", "Petrov", "Shalámov", "Grossman", "Ulítskaya", "Pelevin", "Ibsen", "Strindberg",
+    "Hamsun", "Lagerlof", "Andersen", "Blixen", "Kierkegaard", "Undset", "Lindgren", "Jansson", "Mankell", "Larsson",
+    "Nesbo", "Fosse", "Knausgard", "Transtromer", "Kundera", "Hrabal", "Capek", "Havel", "Hasek", "Seifert", "Lem",
+    "Milosz", "Szymborska", "Gombrowicz", "Sienkiewicz", "Reymont", "Kapuscinski", "Tokarczuk", "Mickiewicz", "Kertész",
+    "Márai", "Krasznahorkai", "Esterházy", "Nádas", "Petofi", "Andric", "Kis", "Pavic", "Ugresic", "Eliade", "Ionesco",
+    "Cartarescu", "Kazantzakis", "Kavafis", "Seferis", "Elytis", "Ritsos", "Pamuk", "Shafak", "Hikmet", "Mahfuz",
+    "Darwish", "Adonis", "Jayyam", "Ferdousí", "Tagore", "Narayan", "Desai", "Ghosh", "Premchand", "Kawabata",
+    "Mishima", "Tanizaki", "Akutagawa", "Soseki", "Murakami", "Yoshimoto", "Ishikawa", "Basho", "Shikibu", "Achebe",
+    "Soyinka", "Okri", "Adichie", "Ngugi", "Coetzee", "Gordimer", "Paton", "Mahfouz", "Senghor", "Césaire", "Fanon",
+    "Walcott", "Kincaid", "Danticat", "Condé", "Glissant", "Chamoiseau", "Laferriere", "Esquivel", "Mastretta",
+    "Serrano", "Puig", "Saer", "Piglia", "Aira", "Pizarnik", "Gelman", "Girondo", "Soriano", "Fogwill", "Kohan",
+    "Enríquez", "Schweblin", "Bombal", "Brunet", "Labarca", "Vicuña", "Nervo", "Urbina", "Tablada", "Rebolledo",
+    "Levrero", "Vilariño", "Palma", "Chocano", "Eguren", "Westphalen", "Varela", "Belli", "Heraud", "Scorza", "Alegría",
+    "Valdelomar", "Cadenas", "Gerbasi", "Liscano", "Arráiz",
 };
-
-const char* const PORTUGUESE[][2] = {
-    {"Aristotle", "Aristóteles"}, {"Plato", "Platão"}, {"Socrates", "Sócrates"}, {"Spinoza", "Espinosa"},
-    {"Aquinas", "Tomás de Aquino"}, {"Confucius", "Confúcio"}, {"Laozi", "Lao-Tsé"}, {"Epicurus", "Epicuro"},
-    {"Lucretius", "Lucrécio"}, {"Marcus Aurelius", "Marco Aurélio"}, {"Seneca", "Sêneca"}, {"Epictetus", "Epicteto"},
-    {"Plotinus", "Plotino"}, {"Protagoras", "Protágoras"}, {"Gorgias", "Górgias"}, {"Parmenides", "Parmênides"},
-    {"Empedocles", "Empédocles"}, {"Anaximander", "Anaximandro"},
-};
+constexpr int WRITER_COUNT = int(sizeof(WRITERS) / sizeof(WRITERS[0]));
 
 thread_local bool voice = false;
 
@@ -185,14 +226,19 @@ std::string fixed(double v, int decimals) {
     return s;
 }
 
-std::string philosopher(const std::string& name) {
-    if (current == Lang::ES)
-        for (auto& p : SPANISH)
-            if (name == p[0]) return p[1];
-    if (current == Lang::PT)
-        for (auto& p : PORTUGUESE)
-            if (name == p[0]) return p[1];
-    return name;
+std::string writer(const std::string& name) {
+    // the engine's learners: its philosophers in order, then "Philosopher_<slot>" after them
+    int index = -1;
+    for (int k = 0; k < sbr::Rules::PHILOSOPHER_COUNT; k++)
+        if (name == sbr::Rules::PHILOSOPHERS[k]) index = k;
+    static const std::string NUMBERED = "Philosopher_";
+    if (index < 0 && name.compare(0, NUMBERED.size(), NUMBERED) == 0)
+        index = sbr::Rules::PHILOSOPHER_COUNT + std::atoi(name.c_str() + NUMBERED.size());
+    if (index < 0) return name;
+    std::string w = WRITERS[index % WRITER_COUNT];
+    // more learners than writers (never at 400 snakes): the surname again, numbered
+    if (index >= WRITER_COUNT) w += " " + std::to_string(index / WRITER_COUNT + 1);
+    return w;
 }
 
 std::string speakable(const std::string& name) {

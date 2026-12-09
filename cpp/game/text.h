@@ -50,8 +50,8 @@ inline constexpr Noun MOVES{"jugada", "jugadas", "move", "moves", "jogada", "jog
 // "1 punto", "2 puntos": n as the language writes it (num), then the noun, singular for exactly one.
 std::string counted(long long n, const Noun& noun);
 
-// A learning snake's philosopher in the app's language (Platón, Platão, Plato).
-std::string philosopher(const std::string& name);
+// A learning snake's name on the phone: a writer's surname for each of the engine's learners (Plato -> Borges).
+std::string writer(const std::string& name);
 // A tactic's file name as words: without the lab, underscores as spaces ("Claude Opus 5.5 High IAN"); aloud the
 // versions in words and no parameter counts ("Claude Opus cinco punto cinco High IAN", "K2 Horizon").
 std::string speakable(const std::string& name);

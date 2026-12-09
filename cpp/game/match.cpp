@@ -71,7 +71,7 @@ std::string Match::preparing() const {
 std::string Match::nameOf(const sbr::Snake& s) const {
     switch (s.kind) {
         case sbr::Kind::HUMAN: return settings_.nameOf(s.id);
-        case sbr::Kind::DQN: return settings_.dqnOnly ? philosopher(s.name) : "DQN " + philosopher(s.name);
+        case sbr::Kind::DQN: return settings_.dqnOnly ? writer(s.name) : "DQN " + writer(s.name);
         default: return s.name;
     }
 }

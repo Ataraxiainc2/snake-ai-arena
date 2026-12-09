@@ -200,6 +200,15 @@ int main(int argc, char** argv) {
         for (int k = 1; k <= 8; k++) shots.push_back({xPresses[0] + 2 * fps + k, "follow_" + std::to_string(k)});
     }
     for (int k = 1; k < seconds / 5; k++) shots.push_back({play + k * 5 * fps, "play_" + std::to_string(k * 5) + "s"});
+    // HARNESS_KEYBOARD=1: before the match, the name keyboard: Names, then A (capital by itself), right, A (small),
+    // X (Shift), right, A (capital), pictured; Start keeps the name ("setup_named")
+    if (std::getenv("HARNESS_KEYBOARD")) {
+        for (auto [frame, button] : std::vector<std::pair<int, uint32_t>>{
+                 {20, GD_UP}, {30, GD_A}, {40, GD_A}, {50, GD_RIGHT}, {60, GD_A}, {70, GD_X}, {80, GD_RIGHT}, {90, GD_A}, {110, GD_START}})
+            presses.push_back({frame, button});
+        shots.push_back({100, "keyboard"});
+        shots.push_back({120, "setup_named"});
+    }
     gd_input in{};
     auto next = std::chrono::steady_clock::now();
     // each match frame's time (the game's frame call: drawing and the turns' bookkeeping), whole board and follow apart

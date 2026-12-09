@@ -19,6 +19,22 @@ std::string fmt(const char* f, ...) {
     return buf;
 }
 constexpr int KILLER = 14;
+
+// s in exactly `width` characters, cut or padded with spaces (left- or right-aligned): printf's widths count bytes,
+// and a name or label with an accent (UTF-8) would shift every column after it. Labels (cut false) are never cut.
+std::string fit(const std::string& s, int width, bool left = true, bool cut = true) {
+    std::string out;
+    int chars = 0;
+    for (size_t i = 0; i < s.size() && (chars < width || !cut);) {
+        size_t n = 1;
+        while (i + n < s.size() && (static_cast<unsigned char>(s[i + n]) & 0xC0) == 0x80) n++;
+        out.append(s, i, n);
+        i += n;
+        chars++;
+    }
+    std::string pad(size_t(std::max(0, width - chars)), ' ');
+    return left ? out + pad : pad + out;
+}
 }  // namespace
 
 std::string shortName(const std::string& name) {
@@ -90,29 +106,33 @@ std::vector<Row> of(const Arena& a, const std::function<std::string(const Snake&
 }
 
 std::string header(const Labels& l) {
-    return fmt("%3s %-*s %4s %4s %4s %6s %3s", "#", NAME, "", l.now.c_str(), l.episode.c_str(), l.best.c_str(),
-               l.ranking.c_str(), "\xe2\x80\xa0");
+    return fmt("%3s %s %s %s %s %s %s", "#", fit("", NAME).c_str(), fit(l.now, 4, false, false).c_str(),
+               fit(l.episode, 4, false, false).c_str(), fit(l.best, 4, false, false).c_str(),
+               fit(l.ranking, 6, false, false).c_str(), fit("\xe2\x80\xa0", 3, false).c_str());
 }
 
 std::string line(const Row& r) {
     std::string deaths = std::to_string(r.deaths) + (r.fell ? "*" : "");
-    return fmt("%3d %-*s %4d %4d %4d %6.1f %3s", r.place, NAME, r.name.substr(0, NAME).c_str(), r.now, r.episode,
-               r.best, r.ranking, deaths.c_str());
+    return fmt("%3d %s %4d %4d %4d %6.1f %3s", r.place, fit(r.name, NAME).c_str(), r.now, r.episode, r.best, r.ranking,
+               deaths.c_str());
 }
 
 std::string detailHeader(const Labels& l) {
-    return header(l) + fmt(" %6s %6s %6s %6s %6s %6s %6s %5s %6s %6s %-*s", l.self.c_str(), l.wall.c_str(),
-                           l.rival.c_str(), l.hunger.c_str(), l.average.c_str(), l.foods.c_str(), "ms",
-                           l.game.c_str(), l.reached300.c_str(), l.to300.c_str(), KILLER, l.killer.c_str());
+    std::string cells;
+    for (const std::string* label : {&l.self, &l.wall, &l.rival, &l.hunger, &l.average, &l.foods})
+        cells += " " + fit(*label, 6, false, false);
+    cells += " " + fit("ms", 6, false) + " " + fit(l.game, 5, false, false) + " " +
+             fit(l.reached300, 6, false, false) + " " + fit(l.to300, 6, false, false) + " " +
+             fit(l.killer, KILLER, true, false);
+    return header(l) + cells;
 }
 
 std::string detail(const Row& r) {
     std::string ms = r.ms < 0 ? "-" : fmt("%.3f", r.ms);
     std::string t300 = r.to300 < 0 ? "-" : std::to_string(r.to300);
-    std::string killer = r.killer.empty() ? "-" : r.killer.substr(0, KILLER);
-    return line(r) + fmt(" %6d %6d %6d %6d %6d %6lld %6s %5d %6d %6s %-*s", r.self, r.wall, r.rival, r.hunger,
-                         r.average, (long long)r.foods, ms.c_str(), r.game, r.reached300, t300.c_str(), KILLER,
-                         killer.c_str());
+    std::string killer = fit(r.killer.empty() ? "-" : r.killer, KILLER);
+    return line(r) + fmt(" %6d %6d %6d %6d %6d %6lld %6s %5d %6d %6s %s", r.self, r.wall, r.rival, r.hunger, r.average,
+                         (long long)r.foods, ms.c_str(), r.game, r.reached300, t300.c_str(), killer.c_str());
 }
 
 }  // namespace sbr::Standings

@@ -137,7 +137,7 @@ void Watch::speak(const std::string& text, Voice voice, int64_t now) {
             const std::string shown = ctx_.nameOf(*sp), heard = speakable(shown);
             for (size_t p = 0; (p = t.find(shown, p)) != std::string::npos; p += heard.size()) t.replace(p, shown.size(), heard);
         }
-    // a learner past the philosophers' list is "Philosopher_184": the number read as one
+    // an underscore left in a name is read as a space
     for (char& c : t)
         if (c == '_') c = ' ';
     std::lock_guard<std::mutex> g(lock_);
@@ -375,8 +375,9 @@ void Watch::best(int64_t now) {
 }
 
 void Watch::hint(int64_t now) {
-    say(tr("Para ver todas las posiciones en detalle: Start", "To see every snake's standings in detail: Start",
-           "Para ver todas as posições em detalhe: Start"),
+    say(tr("Para ver todas las posiciones en detalle: Start. LB muestra u oculta tus puntos y la ayuda; RB, los turnos",
+           "To see every snake's standings in detail: Start. LB shows or hides your points and the help; RB, the turns",
+           "Para ver todas as posições em detalhe: Start. LB mostra ou oculta seus pontos e a ajuda; RB, os turnos"),
         WHITE, now, Voice::INFO, true, REPORT_MS);
 }
 
