@@ -142,6 +142,8 @@ int main(int argc, char** argv) {
     // the setup this run plays
     game::Json s = game::Json::object();
     s.set("humans", double(humans)).set("snakes", double(snakes)).set("turns_per_second", 15.0);
+    // HARNESS_TOUCH: whether touching another snake kills (0 never, 1 auto, 2 from 300 points)
+    if (std::getenv("HARNESS_TOUCH")) s.set("touch", double(std::atoi(std::getenv("HARNESS_TOUCH"))));
     game::writeFile(saves + "/settings.json", s.dump());
 
     const gd_game* g = gamdroid_game();

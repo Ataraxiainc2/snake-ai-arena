@@ -43,6 +43,7 @@ struct ArenaConfig {
     int64_t memoryPerTactic = Rules::MEMORY_PER_TACTIC;
     int threads = 1;           // threads that run the tactics' decide() calls (the rest of the tick is serial)
     bool fullState = false;    // compute the 7 planning values for tactics too even without learners
+    int rivalsKillAt = Rules::ENEMY_COLLISION;  // the score from which touching another snake kills (NEVER: never)
     std::function<int64_t()> callClock;  // times each call (statistics only); default steady_clock
 };
 
@@ -104,6 +105,7 @@ public:
     void updateCodeFactors();
 
     bool fell(const Snake& s) const { return fallen_[size_t(s.id)]; }
+    bool rivalsKill(int score) const { return score >= cfg.rivalsKillAt; }
     std::vector<Snake*> episodeStandings() const;
     void steer(int player, int move) {
         if (player >= 0 && player < Rules::MAX_HUMANS) humanDirs_[player].store(move);

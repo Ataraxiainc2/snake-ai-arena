@@ -341,7 +341,7 @@ void Arena::tick() {
             die(s, "self");
         } else if (s.score >= Rules::WALL_COLLISION && head < 0) {
             die(s, "wall");
-        } else if (s.score >= Rules::ENEMY_COLLISION && distinct[size_t(head)] >= 2) {
+        } else if (rivalsKill(s.score) && distinct[size_t(head)] >= 2) {
             s.killer = killerAt(s, head);
             die(s, "enemy");
         }
@@ -454,7 +454,7 @@ void Arena::eat(Snake& s, int head) {
         s.warningEnd = frame + Rules::SELF_WARNING_TURNS;
         emit(s, "warn100");
     }
-    if (s.score == Rules::WALL_COLLISION || s.score == Rules::ENEMY_COLLISION) {
+    if (s.score == Rules::WALL_COLLISION || s.score == cfg.rivalsKillAt) {
         s.flashUntil = frame + FLASH_TURNS;
         emit(s, s.score == Rules::WALL_COLLISION ? "walls" : "rivals");
     }
@@ -778,7 +778,7 @@ void Arena::fillPerception(Snake& s, Features& f) {
     p.selfCollision = s.selfOn;
     p.selfCollisionWarning = s.warning;
     p.wallCollision = s.score >= Rules::WALL_COLLISION;
-    p.enemyCollision = s.score >= Rules::ENEMY_COLLISION;
+    p.enemyCollision = rivalsKill(s.score);
     p.toroidal = s.score < Rules::WALL_COLLISION;
     const std::vector<int>& vm = validMoves(s);
     p.validMoves = Access::view(vm.data(), int(vm.size()));

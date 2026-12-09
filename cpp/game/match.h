@@ -47,6 +47,7 @@ struct Snapshot {
     std::vector<Human> humans;
     int64_t turn = 0;
     int episode = 1, snakes = 0, tactics = 0, dqn = 0;
+    int rivalsKillAt = 0;  // the score from which touching another snake kills (Rules::NEVER: never)
     double turnsPerSecond = 0, tickMs = 0, decideMs = 0;
     std::string budget;
     int thermal = -1;
@@ -164,6 +165,8 @@ private:
     // game thread only
     int lastEpisode_ = -1;
     int64_t windowStart_ = 0, windowTurns_ = 0, standingsAt_ = 0, savedAt_ = 0, refreshedAt_ = 0;
+    // The score from which touching another snake kills, as JSON: a number, or null when it never does.
+    std::string rivalsKillAtJson() const;
     int64_t waitedNanos_ = 0;  // the episode-end wait inside the turn being played: not the turn's own time
     int64_t tickNanos_ = 0, tickNanosMax_ = 0, ticks_ = 0;  // every turn played: its time, for the record
     double tps_ = 0;

@@ -11,7 +11,8 @@ namespace sbr {
 namespace Rules {
 constexpr int SELF_COLLISION = 100;
 constexpr int WALL_COLLISION = 200;
-constexpr int ENEMY_COLLISION = 300;
+constexpr int ENEMY_COLLISION = 300;  // the PC's rule; the phone chooses its own (ArenaConfig::rivalsKillAt)
+constexpr int NEVER = 1 << 30;        // a score no snake reaches: a rule that never applies
 constexpr int SELF_WARNING_TURNS = 600;
 constexpr int STARVATION_TURNS = 1500;
 constexpr int FLOOD_CAP = 80;

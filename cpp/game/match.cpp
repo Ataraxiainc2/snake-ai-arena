@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <random>
 
@@ -151,6 +152,7 @@ bool Match::prepare() {
     cfg.fuel = budget_.perCall;
     cfg.budgetNanos = budget_.callNanos;
     cfg.threads = plan_.threads;
+    cfg.rivalsKillAt = Settings::rivalsKillAt(settings_.touch, width, height, snakes);
     brain_ = std::make_unique<sbr::Brain>(seed_);
     arena_ = std::make_unique<sbr::Arena>(cfg, tactics, brain_.get());
     std::string q = saveDir_ + "/" + QTABLES;
@@ -367,6 +369,7 @@ void Match::publish(bool standings) {
     s->turn = a.frame;
     s->episode = a.episode + 1;
     s->snakes = int(a.snakes.size());
+    s->rivalsKillAt = a.cfg.rivalsKillAt;
     s->turnsPerSecond = tps_;
     s->tickMs = a.lastTickNanos / 1e6;
     s->decideMs = a.lastDecideNanos / 1e6;
@@ -407,6 +410,7 @@ void Match::beforeNewEpisode() {
 
 void Match::save(bool episodeEnded) {
     if (!arena_) return;
+    const int64_t started = steadyNs();
     std::error_code ec;
     fs::create_directories(saveDir_, ec);
     if (!sbr::Brain::save(saveDir_ + "/" + QTABLES, brain_.get(), arena_->snakes, arena_->episode))
@@ -425,6 +429,7 @@ void Match::save(bool episodeEnded) {
                                {"players", std::to_string(humans_)},
                                {"turns_per_second", std::to_string(settings_.turnsPerSecond)},
                                {"dqn_only", settings_.dqnOnly ? "true" : "false"},
+                               {"rivals_kill_at", rivalsKillAtJson()},
                                {"threads", std::to_string(budget_.threads)},
                                {"fuel_per_call", std::to_string(budget_.perCall)},
                                {"fuel_per_ms", json(budget_.fuelPerMs)},
@@ -433,6 +438,15 @@ void Match::save(bool episodeEnded) {
                                {"tactics_sha256", json(source_.sha256)}};
     if (!sbr::Telemetry::write(saveDir_ + "/telemetry.json", *arena_, brain_.get(), run, {}, localTime()))
         host_->log("snake: telemetry not saved");
+    // what a save costs on this device (the learning, the players and the telemetry), for the heat tests
+    char line[64];
+    std::snprintf(line, sizeof line, "snake: saved in %.1f ms", double(steadyNs() - started) / 1e6);
+    host_->log(line);
+}
+
+std::string Match::rivalsKillAtJson() const {
+    int at = arena_ ? arena_->cfg.rivalsKillAt : sbr::Rules::NEVER;
+    return at >= sbr::Rules::NEVER ? "null" : std::to_string(at);
 }
 
 Json Match::finish(bool record) {
@@ -449,6 +463,7 @@ Json Match::finish(bool record) {
     save(false);
     const sbr::Arena& a = *arena_;
     r.set("date", startedAt_).set("ended", localTime()).set("play_seconds", double(playMs_ / 1000));
+    r.set("rivals_kill_at", Json::parse(rivalsKillAtJson()));
     r.set("turns", double(a.frame)).set("episodes", double(a.episode + 1)).set("snakes", double(a.snakes.size()));
     r.set("board", std::to_string(a.width) + "x" + std::to_string(a.height)).set("seed", double(seed_));
     r.set("turns_per_second", double(settings_.turnsPerSecond));

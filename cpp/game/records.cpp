@@ -4,6 +4,7 @@
 #include <ctime>
 
 #include "canvas.h"
+#include "rules.h"
 #include "text.h"
 
 namespace game {
@@ -41,6 +42,16 @@ void Settings::fitSnakes() {
     snakes = fit;
 }
 
+int Settings::rivalsKillAt(int touch, int w, int h, int snakes) {
+    if (touch == TOUCH_300) return sbr::Rules::ENEMY_COLLISION;
+    if (touch != TOUCH_AUTO || snakes <= 0) return sbr::Rules::NEVER;
+    // The original game gives each snake about 675 cells (26 snakes on 195 x 90) and the rule from 300 points. With
+    // that room the rule is the original; tighter, it waits for longer snakes (only the leaders carry it); crowded,
+    // a snake cannot get round the others and the rule never applies.
+    int room = w * h / snakes;
+    return room >= 600 ? 300 : room >= 450 ? 400 : room >= 300 ? 500 : sbr::Rules::NEVER;
+}
+
 double Settings::foodPerSnake(int food) { return food == SCARCE ? 0.4 : food == PLENTY ? 1.6 : 0.8; }
 
 Settings Settings::load(const std::string& file) {
@@ -58,6 +69,7 @@ Settings Settings::fromJson(const Json& j) {
     s.snakes = std::clamp(int(j.num("snakes", 0)), 0, maxSnakes(s.board));
     s.fitSnakes();
     s.dqnOnly = j.flag("dqn_only");
+    s.touch = std::clamp(int(j.num("touch", TOUCH_NEVER)), 0, TOUCHES - 1);
     int tps = int(j.num("turns_per_second", 15));
     if (std::find(SPEED_CHOICES.begin(), SPEED_CHOICES.end(), tps) != SPEED_CHOICES.end()) s.turnsPerSecond = tps;
     s.food = std::clamp(int(j.num("food", NORMAL)), 0, FOODS - 1);
@@ -77,7 +89,7 @@ bool Settings::save(const std::string& file) const { return writeFile(file, toJs
 Json Settings::toJson() const {
     Json j = Json::object();
     j.set("humans", double(humans)).set("snakes", double(snakes)).set("board", double(board));
-    j.set("dqn_only", dqnOnly).set("turns_per_second", double(turnsPerSecond)).set("food", double(food));
+    j.set("dqn_only", dqnOnly).set("touch", double(touch)).set("turns_per_second", double(turnsPerSecond)).set("food", double(food));
     j.set("ranking_in_game", showRanking).set("voice", voice).set("ai_after_episode", aiAfterEpisode).set("locked_budget", lockedBudget).set("locked_fuel", double(lockedFuel));
     Json n;
     n.type = Json::ARRAY;

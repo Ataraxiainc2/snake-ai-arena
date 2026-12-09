@@ -33,7 +33,7 @@ constexpr uint32_t BG = 0x0E1216, PANEL = 0x000000, WHITE = 0xFFFFFF, DIM = 0x90
 
 enum Screen { SETUP, KEYBOARD, MATCH, MENU, FINAL };
 
-enum Row { PLAYERS, SNAKES, BOARD, RIVALS, SPEED, FOOD, BUDGET, RANKING, VOICE, AI, NAMES, PLAY, ROWS };
+enum Row { PLAYERS, SNAKES, BOARD, RIVALS, TOUCH, SPEED, FOOD, BUDGET, RANKING, VOICE, AI, NAMES, PLAY, ROWS };
 
 // Buttons pressed this frame (edges) with auto-repeat on the directions; the stick counts as the d-pad.
 struct Pads {
@@ -181,6 +181,10 @@ struct Game {
             case RIVALS:
                 return s.dqnOnly ? tr("solo serpientes DQN", "only DQN snakes", "só cobras DQN")
                                  : tr("modelos de IA y DQN", "AI models and DQN", "modelos de IA e DQN");
+            case TOUCH:
+                return s.touch == Settings::TOUCH_300    ? tr("mata desde 300 puntos", "kills from 300 points", "mata a partir de 300 pontos")
+                       : s.touch == Settings::TOUCH_AUTO ? tr("automático (según el espacio)", "auto (by the room)", "automático (pelo espaço)")
+                                                         : tr("no mata", "never kills", "não mata");
             case SPEED: return counted(s.turnsPerSecond, TURNS) + "/s";
             case FOOD:
                 return s.food == Settings::SCARCE   ? tr("escasa", "scarce", "escassa")
@@ -207,6 +211,7 @@ struct Game {
             case SNAKES: return tr("Serpientes", "Snakes", "Cobras");
             case BOARD: return tr("Tablero", "Board", "Tabuleiro");
             case RIVALS: return tr("Rivales", "Rivals", "Rivais");
+            case TOUCH: return tr("Tocar a otra serpiente", "Touching another snake", "Tocar outra cobra");
             case SPEED: return tr("Velocidad", "Speed", "Velocidade");
             case FOOD: return tr("Comida", "Food", "Comida");
             case BUDGET: return tr("Tiempo de pensar", "Thinking budget", "Tempo de pensar");
@@ -238,6 +243,7 @@ struct Game {
                 s.fitSnakes();
                 break;
             case RIVALS: s.dqnOnly = !s.dqnOnly; break;
+            case TOUCH: s.touch = (s.touch + d + Settings::TOUCHES) % Settings::TOUCHES; break;
             case SPEED: s.turnsPerSecond = cycle(s.turnsPerSecond, Settings::SPEED_CHOICES, d); break;
             case FOOD: s.food = (s.food + d + Settings::FOODS) % Settings::FOODS; break;
             case BUDGET: s.lockedBudget = !s.lockedBudget; break;

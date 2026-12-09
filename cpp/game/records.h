@@ -14,12 +14,16 @@ namespace game {
 struct Settings {
     enum Board { AUTO, SMALL, MEDIUM, LARGE, GIANT, BOARDS };
     enum Food { SCARCE, NORMAL, PLENTY, FOODS };
+    // Whether touching another snake kills: never (hundreds of snakes cannot keep off each other), decided by how
+    // crowded the board is, or from 300 points as in the original game.
+    enum Touch { TOUCH_NEVER, TOUCH_AUTO, TOUCH_300, TOUCHES };
     int humans = 1;          // 0 = watch only
     int snakes = 0;          // 0 = auto: the tactics, the players and 3 learners (at least 10)
     int board = AUTO;
     bool dqnOnly = false;
     int turnsPerSecond = 15;
     int food = NORMAL;
+    int touch = TOUCH_NEVER;
     bool showRanking = false;
     bool voice = true;             // lines read aloud with the phone's voice
     bool aiAfterEpisode = true;    // the player's AI model comments each episode's end (when they have one)
@@ -37,6 +41,8 @@ struct Settings {
     static constexpr int MAX_NAME = 16;
     static void boardSize(int board, int& w, int& h);
     static double foodPerSnake(int food);
+    // The score from which touching another snake kills, for `snakes` snakes on a w x h board (Rules::NEVER: never).
+    static int rivalsKillAt(int touch, int w, int h, int snakes);
 
     static Settings load(const std::string& file);
     bool save(const std::string& file) const;

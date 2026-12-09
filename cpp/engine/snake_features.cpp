@@ -119,7 +119,7 @@ void Features::state(float* out, bool full) {
                           : float(std::min(1.0, double(freeSpace(s.hx + Rules::DX[d], s.hy + Rules::DY[d], need)) / need));
     }
     out[20] = float(std::min(1.0, s.body.size() / 300.0));
-    out[21] = s.score >= Rules::ENEMY_COLLISION ? 1.f : 0.f;
+    out[21] = a_.rivalsKill(s.score) ? 1.f : 0.f;
     out[22] = float(std::min(1.0, double(s.turnsWithoutFood) / Rules::STARVATION_TURNS));
 }
 
@@ -136,7 +136,7 @@ double Features::danger(int x0, int y0) const {
         if (s.selfOn) return 1.0;
         if (s.warning || s.score >= 60) return 0.5;
     }
-    if (s.score >= Rules::ENEMY_COLLISION && othersInGrid(c)) return 1.0;
+    if (a_.rivalsKill(s.score) && othersInGrid(c)) return 1.0;
     return 0.0;
 }
 
@@ -151,7 +151,7 @@ int Features::freeSpace(int x0, int y0, int cap) {
     int w = a_.width, h = a_.height;
     bool tor = s.score < Rules::WALL_COLLISION;
     bool avoidSelf = s.selfOn || s.warning || s.score >= 90;
-    bool avoidEnemy = s.score >= Rules::ENEMY_COLLISION - 10;
+    bool avoidEnemy = a_.rivalsKill(s.score + 10);
     int tail = s.body.tail();
     int x = x0, y = y0;
     if (tor) {

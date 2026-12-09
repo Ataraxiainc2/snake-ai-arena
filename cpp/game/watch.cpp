@@ -77,7 +77,7 @@ Watch::Watch(WatchContext ctx) : ctx_(std::move(ctx)) {
     schedule_ = {
         {5000, 300000, 0, &Watch::best},     {20000, 300000, 0, &Watch::player}, {50000, 180000, 0, &Watch::models},
         {75000, 180000, 0, &Watch::dqn},     {90000, 90000, 0, &Watch::food},    {110000, 240000, 0, &Watch::fact},
-        {30000, 600000, 0, &Watch::hint},
+        {30000, 600000, 0, &Watch::hint},    {12000, 420000, 0, &Watch::rules},
     };
     for (auto& e : schedule_) e.due = e.first;
     fact_ = int(std::time(nullptr) / 240);
@@ -220,9 +220,10 @@ void Watch::event(const sbr::GameEvent& e, int64_t now) {
         t = fmt(tr("%1 llegó a 200 puntos: desde ahora las paredes lo matan", "%1 reached 200 points: from now on the walls kill it",
                    "%1 chegou a 200 pontos: a partir de agora as paredes o matam"), {n});
     } else if (e.kind == "rivals") {
-        t = fmt(tr("%1 llegó a 300 puntos: desde ahora chocar con cualquier serpiente lo mata",
-                   "%1 reached 300 points: from now on hitting any snake kills it",
-                   "%1 chegou a 300 pontos: a partir de agora bater em qualquer cobra o mata"), {n});
+        t = fmt(tr("%1 llegó a %2 puntos: desde ahora tocar a cualquier serpiente lo mata",
+                   "%1 reached %2 points: from now on touching any snake kills it",
+                   "%1 chegou a %2 pontos: a partir de agora tocar qualquer cobra o mata"),
+                {n, std::to_string(a.cfg.rivalsKillAt)});
     } else if (e.kind == "ten") {
         int64_t turns = std::atoll(e.detail.c_str());
         if (turns <= 0 || turns >= record_) return;
@@ -379,6 +380,19 @@ void Watch::hint(int64_t now) {
            "To see every snake's standings in detail: Start. LB shows or hides your points and the help; RB, the turns",
            "Para ver todas as posições em detalhe: Start. LB mostra ou oculta seus pontos e a ajuda; RB, os turnos"),
         WHITE, now, Voice::INFO, true, REPORT_MS);
+}
+
+void Watch::rules(int64_t now) {
+    int at = ctx_.arena ? ctx_.arena->cfg.rivalsKillAt : sbr::Rules::NEVER;
+    std::string line = tr("Reglas: desde 100 puntos una serpiente muere al chocar con su cuerpo y desde 200 con las paredes",
+                          "Rules: from 100 points a snake dies on its own body and from 200 on the walls",
+                          "Regras: a partir de 100 pontos uma cobra morre no próprio corpo e a partir de 200 nas paredes");
+    line += at >= sbr::Rules::NEVER
+                ? tr("; tocar a otra serpiente no mata en esta partida", "; touching another snake never kills in this match",
+                     "; tocar outra cobra não mata nesta partida")
+                : fmt(tr("; desde %1, tocar a otra serpiente también mata", "; from %1, touching another snake kills too",
+                         "; a partir de %1, tocar outra cobra também mata"), {std::to_string(at)});
+    say(line, WHITE, now, Voice::INFO, true, REPORT_MS);
 }
 
 void Watch::fact(int64_t now) {

@@ -69,6 +69,7 @@ private:
              int64_t ms = MESSAGE_MS);
     void speak(const std::string& text, Voice voice, int64_t now);
     void event(const sbr::GameEvent& e, int64_t now);
+    void rules(int64_t now);  // when walls and other snakes start to kill, in this match
     void leader(int64_t now);
     void top5(int64_t now);
     std::string death(const std::string& n, const std::string& code) const;
