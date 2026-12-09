@@ -1,5 +1,3 @@
-// C++ translation of the published Kotlin tactic kotlin/tactics/DeepSeek-DeepSeek_V4_Pro.kt, move for move.
-// The Kotlin file's local functions are members here, and the locals they read are fields.
 #include "snake_api.h"
 
 using namespace sapi;
@@ -14,20 +12,19 @@ public:
         g = p.newMark();
         const View<int>& b = p.myBody;
         hd = b[0];
-        int v = p.myScore;
         int tl = b[b.size() - 1];
         bs = p.newMark();
         ln = 0;
         gr = 0;
         int g0 = p.previousReward == 15.0f ? 1 : 0;
-        if (v > 98) {
+        if (p.selfCollisionWarning || p.selfCollision) {
             ln = b.size();
             for (int i = 0; i < b.size(); i++) {
                 mk[b[i]] = bs + 1 + i;
                 p.newMark();
             }
         }
-        if (v > 298) {
+        if (p.enemyCollision) {
             for (const Enemy& e : p.enemies) {
                 for (int c : e.body) {
                     mk[c] = g;
@@ -52,7 +49,7 @@ public:
                 tg = f;
             }
         }
-        int cap = (v >= 200 && v <= 299) ? b.size() * 2 : b.size() * 3 / 2 + 120;
+        int cap = (p.wallCollision && !p.enemyCollision) ? b.size() * 2 : b.size() * 3 / 2 + 120;
         bool hungry = p.turnsWithoutFood > 800;
         bool starving = p.turnsWithoutFood > p.starvationTurns - 150;
         int md = p.myDirection;
