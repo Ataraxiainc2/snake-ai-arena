@@ -16,7 +16,7 @@ w=p.width;h=p.height;t=p.toroidal;const Scratch&o=p.marks;g=p.newMark();
 const View<int>&b=p.myBody;hd=b[0];int v=p.myScore,tl=b[b.size()-1];bs=p.newMark();ln=0;int g0=p.previousReward==15.0f?1:0;
 if(v>98){ln=b.size();for(int i=0;i<ln;i++){p.newMark();}}
 if(p.newMark()<bs)return decide(p);
-bool r3=v>298;
+bool r3=p.enemyCollision;
 if(r3){for(const Enemy&e:p.enemies){for(int c:e.body){o[c]=g;}if(!t){for(int d=0;d<4;d++){o[nx(e.body[0],d)]=g;}}}}
 int tw=p.turnsWithoutFood,st=p.starvationTurns;bool hu=tw>800;int tg=tl,bk=1<<30;
 for(int i=0;i<p.foods.size();i++){int f=p.foods[i],d=ds(hd,f),e=p.foodRivalDistance(i);

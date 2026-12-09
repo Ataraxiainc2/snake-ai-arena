@@ -13,7 +13,7 @@ w=p.width;h=p.height;t=p.toroidal;o=p.marks;q=p.queue;g=p.newMark()
 val b=p.myBody;hd=b[0];val v=p.myScore;val tl=b[b.size-1];bs=p.newMark();ln=0;val g0=if(p.previousReward==15f)1 else 0
 if(v>98){ln=b.size;repeat(ln){p.newMark()}}
 if(p.newMark()<bs)return decide(p)
-val r3=v>298
+val r3=p.enemyCollision
 if(r3)for(e in p.enemies){for(c in e.body)o[c]=g;if(!t)for(d in 0..3)o[nx(e.body[0],d)]=g}
 val tw=p.turnsWithoutFood;val st=p.starvationTurns;val hu=tw>800;var tg=tl;var bk=1 shl 30
 for(i in p.foods.indices){val f=p.foods[i];val d=ds(hd,f);val e=p.foodRivalDistance(i)

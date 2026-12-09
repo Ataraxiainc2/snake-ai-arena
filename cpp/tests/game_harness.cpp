@@ -143,6 +143,7 @@ int main(int argc, char** argv) {
     game::Json s = game::Json::object();
     s.set("humans", double(humans)).set("snakes", double(snakes)).set("turns_per_second", 15.0);
     if (std::getenv("HARNESS_TPS")) s.set("turns_per_second", double(std::atoi(std::getenv("HARNESS_TPS"))));
+    if (std::getenv("HARNESS_DQN_ONLY")) s.set("dqn_only", true);
     if (std::getenv("HARNESS_FOOD")) s.set("food", double(std::atoi(std::getenv("HARNESS_FOOD"))));
     // HARNESS_TOUCH: whether touching another snake kills (0 never, 1 auto, 2 from 300 points)
     if (std::getenv("HARNESS_TOUCH")) s.set("touch", double(std::atoi(std::getenv("HARNESS_TOUCH"))));

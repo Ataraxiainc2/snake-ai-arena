@@ -33,7 +33,7 @@ class A:
       o[x]=sg;q[n]=x;n+=1
       if n>cp:return cp
    return n
-  r3=v>298
+  r3=p['active_rules']['enemy_collision']
   if r3:
    for e in E:
     for c in e:o[c]=g
