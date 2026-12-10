@@ -56,10 +56,11 @@ def main() -> int:
                 failures.append(f"{f.name}: wanted FAIL with '{want}', got {b}")
 
         refs = sorted((ROOT / "reference").glob("*.cpp")) + sorted((ROOT.parent / "tactics" / "cpp").glob("*.cpp"))
-        # the one example tactic of ../tactics/cpp/rules_cpp.txt (section 8, to the end of the file)
+        # the one example tactic of ../tactics/cpp/rules_cpp.txt (section 8, up to the next section's title)
         rules = (ROOT.parent / "tactics" / "cpp" / "rules_cpp.txt").read_text(encoding="utf-8")
         example = Path(cache) / "Rules_Example.cpp"
-        example.write_text(rules.split("8. ONE COMPLETE EXAMPLE", 1)[1].split("\n", 1)[1], encoding="utf-8")
+        section = rules.split("8. ONE COMPLETE EXAMPLE", 1)[1].split("\n", 1)[1]
+        example.write_text(re.split(r"\n\d+\. [A-Z]", section, maxsplit=1)[0], encoding="utf-8")
         refs.append(example)
         contained = sorted((BAD / "contained").glob("*.cpp"))
         got = checker(refs + contained, cache)
