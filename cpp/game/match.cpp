@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <random>
 
+#include "names.h"
 #include "telemetry.h"
 #include "text.h"
 
@@ -16,6 +17,7 @@ namespace game {
 namespace {
 
 constexpr int MAX_SNAKES = 400;
+constexpr int LEARNER_SEATS = 3;  // the DQN learners' seats when the models could fill the board
 constexpr int MIN_FOODS = 8;
 constexpr int MAX_THREADS = 8;
 constexpr int64_t EPISODE_WAIT_MS = 60000;
@@ -96,16 +98,39 @@ bool Match::prepare() {
             for (auto& e : entries_) tactics.push_back(e.get());
         }
     }
-    // the models in a different order every match, so a small one is not always the same alphabetical few
+    // Who takes the seats when fewer than all play: the best on this phone first, by each name's best score in the
+    // learning file (a tactic's weighed by its code, as its ranking is). Ties, and every name on a phone with no
+    // history, go in a different order each match, so a small match is not always the same alphabetical few.
+    std::string q = saveDir_ + "/" + QTABLES;
+    if (!fs::exists(q) && fs::exists(saveDir_ + "/" + KOTLIN_QTABLES)) q = saveDir_ + "/" + KOTLIN_QTABLES;
+    const auto bests = sbr::Brain::bests(q);
+    auto bestOf = [&bests](const std::string& name) {
+        const char* old = sbr::Names::before(name);  // a renamed entry's record may still be under its old name
+        for (auto& b : bests)
+            if (b.first == name || (old && b.first == old)) return b.second;
+        return 0;
+    };
     std::mt19937_64 order{uint64_t(seed_)};
     std::shuffle(tactics.begin(), tactics.end(), order);
-    int wanted = settings_.snakes > 0 ? settings_.snakes : sbr::Rules::defaultSnakes(int(tactics.size()) + humans_);
+    std::stable_sort(tactics.begin(), tactics.end(), [&bestOf](const sbr::TacticEntry* a, const sbr::TacticEntry* b) {
+        return bestOf(a->name) * a->codeFactor > bestOf(b->name) * b->codeFactor;
+    });
+    std::vector<std::string> learners(sbr::Rules::PHILOSOPHERS, sbr::Rules::PHILOSOPHERS + sbr::Rules::PHILOSOPHER_COUNT);
+    std::shuffle(learners.begin(), learners.end(), order);
+    std::stable_sort(learners.begin(), learners.end(),
+                     [&bestOf](const std::string& a, const std::string& b) { return bestOf(a) > bestOf(b); });
+    const int chosen = settings_.snakeCount();
+    int wanted = chosen > 0 ? chosen : sbr::Rules::defaultSnakes(int(tactics.size()) + humans_);
     int width, height;
     Settings::boardSize(settings_.board, width, height);
     if (width == 0) sbr::Rules::board(wanted, width, height);
     // the snakes start side by side on the middle row: at most one per column
     int snakes = std::clamp(wanted, std::max(1, humans_), std::min(MAX_SNAKES, width - 2));
-    if (int(tactics.size()) > snakes - humans_) tactics.resize(size_t(std::max(0, snakes - humans_)));
+    // The learners keep LEARNER_SEATS seats (as the automatic count gives them), never more than half; the models take
+    // the rest, and seats beyond the models go to more learners.
+    const int seats = std::max(0, snakes - humans_);
+    const int learnerSeats = std::min(seats / 2, std::max(LEARNER_SEATS, seats - int(tactics.size())));
+    if (int(tactics.size()) > seats - learnerSeats) tactics.resize(size_t(seats - learnerSeats));
     if (resume_) {
         // the saved board: each model's tactic in its own slot (none, a learner, when the bundle lacks it now)
         width = resume_->arena.width;
@@ -155,10 +180,9 @@ bool Match::prepare() {
     cfg.threads = plan_.threads;
     cfg.rivalsKillAt = Settings::rivalsKillAt(settings_.touch, width, height, snakes);
     cfg.comeback = settings_.comeback;
+    cfg.dqnNames = learners;
     brain_ = std::make_unique<sbr::Brain>(seed_);
     arena_ = std::make_unique<sbr::Arena>(cfg, tactics, brain_.get());
-    std::string q = saveDir_ + "/" + QTABLES;
-    if (!fs::exists(q) && fs::exists(saveDir_ + "/" + KOTLIN_QTABLES)) q = saveDir_ + "/" + KOTLIN_QTABLES;
     if (!resume_) {
         sbr::Brain::load(q, brain_.get(), arena_->snakes);
     } else if (!arena_->applyState(resume_->arena) || !brain_->applyState(resume_->brain)) {

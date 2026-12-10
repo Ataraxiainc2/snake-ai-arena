@@ -148,6 +148,8 @@ int main(int argc, char** argv) {
     // HARNESS_TOUCH: whether touching another snake kills (0 never, 1 auto, 2 from 300 points)
     if (std::getenv("HARNESS_TOUCH")) s.set("touch", double(std::atoi(std::getenv("HARNESS_TOUCH"))));
     if (std::getenv("HARNESS_COMEBACK")) s.set("comeback", double(std::atoi(std::getenv("HARNESS_COMEBACK"))));
+    // HARNESS_EXACT=N: the setup's exact count, N snakes
+    if (std::getenv("HARNESS_EXACT")) s.set("snakes", -1.0).set("snakes_exact", double(std::atoi(std::getenv("HARNESS_EXACT"))));
     game::writeFile(saves + "/settings.json", s.dump());
 
     const gd_game* g = gamdroid_game();
@@ -225,6 +227,15 @@ int main(int argc, char** argv) {
             presses.push_back({frame, button});
         shots.push_back({100, "keyboard"});
         shots.push_back({120, "setup_named"});
+    }
+    // HARNESS_TYPE=1 (with HARNESS_EXACT): down to the Snakes row, A, then right (+1) and up (+10), pictured while
+    // typing ("typing"), A keeps it ("typed")
+    if (std::getenv("HARNESS_TYPE")) {
+        for (auto [frame, button] : std::vector<std::pair<int, uint32_t>>{
+                 {20, GD_DOWN}, {30, GD_DOWN}, {40, GD_A}, {50, GD_RIGHT}, {60, GD_UP}, {80, GD_A}})
+            presses.push_back({frame, button});
+        shots.push_back({70, "typing"});
+        shots.push_back({90, "typed"});
     }
     gd_input in{};
     auto next = std::chrono::steady_clock::now();

@@ -437,6 +437,14 @@ bool Brain::save(const std::string& file, const Brain* brain, const std::vector<
     return write(file, s, nullptr, nullptr);
 }
 
+std::vector<std::pair<std::string, int>> Brain::bests(const std::string& file) {
+    Saved saved;
+    std::vector<std::pair<std::string, int>> v;
+    if (!read(file, saved)) return v;
+    for (auto& r : saved.records) v.emplace_back(r.first, int(r.second.best));
+    return v;
+}
+
 int Brain::forgetBests(const std::string& file) {
     Saved old;
     if (!read(file, old)) return 0;

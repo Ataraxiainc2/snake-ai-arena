@@ -79,6 +79,8 @@ Arena::Arena(const ArenaConfig& c, const std::vector<TacticEntry*>& tactics, Bra
         if (t) {
             name = t->name;
         } else {
+            for (size_t k = 0; k < cfg.dqnNames.size() && name.empty(); k++)
+                if (!used.count(cfg.dqnNames[k])) name = cfg.dqnNames[k];
             for (int k = 0; k < Rules::PHILOSOPHER_COUNT && name.empty(); k++)
                 if (!used.count(Rules::PHILOSOPHERS[k])) name = Rules::PHILOSOPHERS[k];
             if (name.empty()) name = "Philosopher_" + std::to_string(i);

@@ -112,6 +112,8 @@ struct Game {
     bool showHelp = true, showStatus = true;
     std::string kbText;
     int menuScroll = 0, menuButton = 0;
+    bool typing = false;  // the setup's exact snake count is being typed
+    int typedBefore = 0;  // and what it was, for B
     int finalScroll = 0;
     std::vector<std::pair<std::string, uint32_t>> report;
     int64_t lastFrame = 0;
@@ -162,7 +164,10 @@ struct Game {
         switch (r) {
             case PLAYERS:
                 return s.humans == 0 ? tr("ninguno (solo mirar)", "none (watch)", "nenhum (só assistir)") : std::to_string(s.humans);
-            case SNAKES: return s.snakes == 0 ? tr("automático", "auto", "automático") : std::to_string(s.snakes);
+            case SNAKES:
+                if (s.snakes == Settings::EXACT)
+                    return fmt(tr("exacto: %1", "exact: %1", "exato: %1"), {std::to_string(s.exactSnakes)});
+                return s.snakes == 0 ? tr("automático", "auto", "automático") : std::to_string(s.snakes);
             case BOARD: {
                 if (s.board == Settings::AUTO) return tr("automático", "auto", "automático");
                 static const char* const NAMES[3][4] = {{"pequeño", "mediano", "grande", "enorme"},
@@ -260,6 +265,9 @@ struct Game {
     void activate(int r) {
         if (r == PLAY) {
             startMatch();
+        } else if (r == SNAKES && settings.snakes == Settings::EXACT) {
+            typing = true;
+            typedBefore = settings.exactSnakes;
         } else if (r == NAMES) {
             if (settings.humans == 0) return;
             kbPlayer = namePlayer;
@@ -281,8 +289,26 @@ struct Game {
     }
     static int rowY(int position) { return 84 + position * 38; }
 
+    // The exact snake count, typed on the Snakes row: ←→ one, ↑↓ ten, LB RB a hundred; A keeps it, B goes back.
+    void typeSnakes(uint32_t b) {
+        int& n = settings.exactSnakes;
+        if (b & GD_LEFT) n -= 1;
+        if (b & GD_RIGHT) n += 1;
+        if (b & GD_DOWN) n -= 10;
+        if (b & GD_UP) n += 10;
+        if (b & GD_LB) n -= 100;
+        if (b & GD_RB) n += 100;
+        n = std::clamp(n, int(Settings::MIN_EXACT), Settings::maxSnakes(settings.board));
+        if (b & GD_B) n = typedBefore;
+        if (b & (GD_A | GD_B | GD_START)) typing = false;
+    }
+
     void setupInput() {
         uint32_t b = pads.any();
+        if (typing) {
+            typeSnakes(b);
+            return;
+        }
         const std::vector<int> shown = rows();
         const int n = int(shown.size());
         int at = int(std::find(shown.begin(), shown.end(), row) - shown.begin());
@@ -310,9 +336,12 @@ struct Game {
             }
             c.text(640, y, label(r), sel ? WHITE : DIM, Size::LARGE, Align::RIGHT);
             bool off = r == NAMES && settings.humans == 0;
+            const bool typed = typing && r == SNAKES;
             std::string v = sel && !off ? "‹ " + value(r) + " ›" : value(r);
-            c.text(680, y, v, off ? DIM : sel ? GOLD : WHITE, Size::LARGE);
+            c.text(680, y, v, off ? DIM : typed ? ACCENT : sel ? GOLD : WHITE, Size::LARGE);
             if (sel && r == NAMES && !off) c.text(1250, y + 4, tr("A: escribir", "A: type", "A: escrever"), DIM, Size::TEXT);
+            if (sel && !typing && r == SNAKES && settings.snakes == Settings::EXACT)
+                c.text(1250, y + 4, tr("A: elegir número", "A: set the number", "A: escolher número"), DIM, Size::TEXT);
         }
         int y = 548;
         c.text(W / 2, y, tr("Tácticas: ", "Tactics: ", "Táticas: ") + updates->status(), DIM, Size::TEXT, Align::CENTER);
@@ -321,9 +350,11 @@ struct Game {
         y += 28;
         if (!lastMatch.empty()) c.text(W / 2, y, clip(lastMatch, 180), DIM, Size::SMALL, Align::CENTER);
         c.text(W / 2, H - 30,
-               tr("↑↓ elegir · ←→ cambiar · A: aceptar · Start: jugar", "↑↓ choose · ←→ change · A: accept · Start: play",
-                  "↑↓ escolher · ←→ mudar · A: aceitar · Start: jogar"),
-               DIM, Size::TEXT, Align::CENTER);
+               typing ? tr("←→: 1 · ↑↓: 10 · LB RB: 100 · A: aceptar · B: volver", "←→: 1 · ↑↓: 10 · LB RB: 100 · A: accept · B: back",
+                           "←→: 1 · ↑↓: 10 · LB RB: 100 · A: aceitar · B: voltar")
+                      : tr("↑↓ elegir · ←→ cambiar · A: aceptar · Start: jugar", "↑↓ choose · ←→ change · A: accept · Start: play",
+                           "↑↓ escolher · ←→ mudar · A: aceitar · Start: jogar"),
+               typing ? WHITE : DIM, Size::TEXT, Align::CENTER);
     }
 
     // ---- name keyboard ----

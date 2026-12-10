@@ -21,7 +21,8 @@ struct Settings {
     // automatic: back while fewer than half have fallen in the episode, then out. The order is sbr::Comeback's.
     enum Comeback { BACK_ALWAYS, BACK_NEVER, BACK_AUTO, COMEBACKS };
     int humans = 1;          // 0 = watch only
-    int snakes = 0;          // 0 = auto: the tactics, the players and 3 learners (at least 10)
+    int snakes = 0;          // 0 = auto: the tactics, the players and 3 learners (at least 10); EXACT: exactSnakes
+    int exactSnakes = 30;    // the number the player typed, used when snakes is EXACT
     int board = AUTO;
     bool dqnOnly = false;
     int turnsPerSecond = 15;
@@ -35,12 +36,16 @@ struct Settings {
     long long lockedFuel = 0;      // a tournament's own fuel per call (only from the file); 0 = the rules'
     std::array<std::string, 4> names;
 
+    static constexpr int EXACT = -1, MIN_EXACT = 2;
     static const std::vector<int> SNAKE_CHOICES, SPEED_CHOICES;
+    // The snakes asked for: 0 for the automatic count.
+    int snakeCount() const { return snakes == EXACT ? exactSnakes : snakes; }
     // The most snakes a board holds: they start side by side on its middle row, one per column, with the edge
-    // columns free (AUTO: the largest board). The menu offers SNAKE_CHOICES below it and this number last.
+    // columns free (AUTO: the largest board). The menu offers SNAKE_CHOICES below it, this number, then EXACT.
     static int maxSnakes(int board);
     static std::vector<int> snakeChoices(int board);
-    // After the board changed: the snake count stays among that board's choices (the largest one not above it).
+    // After the board changed: the snake count stays among that board's choices (the largest one not above it), an
+    // exact one within what the board holds.
     void fitSnakes();
     static constexpr int MAX_NAME = 16;
     static void boardSize(int board, int& w, int& h);

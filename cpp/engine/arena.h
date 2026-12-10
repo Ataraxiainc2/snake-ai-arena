@@ -49,6 +49,7 @@ struct ArenaConfig {
     bool fullState = false;    // compute the 7 planning values for tactics too even without learners
     int rivalsKillAt = Rules::ENEMY_COLLISION;  // the score from which touching another snake kills (NEVER: never)
     int comeback = COMEBACK_ALWAYS;
+    std::vector<std::string> dqnNames;  // the learners' names, the first ones first (empty: Rules::PHILOSOPHERS' order)
     std::function<int64_t()> callClock;  // times each call (statistics only); default steady_clock
 };
 

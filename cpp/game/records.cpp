@@ -31,14 +31,16 @@ std::vector<int> Settings::snakeChoices(int board) {
     for (int n : SNAKE_CHOICES)
         if (n < most) v.push_back(n);
     v.push_back(most);
+    v.push_back(EXACT);
     return v;
 }
 
 void Settings::fitSnakes() {
-    if (snakes == 0) return;
+    exactSnakes = std::clamp(exactSnakes, MIN_EXACT, maxSnakes(board));
+    if (snakes == 0 || snakes == EXACT) return;
     int fit = 0;
     for (int n : snakeChoices(board))
-        if (n <= snakes) fit = n;
+        if (n != EXACT && n <= snakes) fit = n;
     snakes = fit;
 }
 
@@ -66,7 +68,8 @@ Settings Settings::fromJson(const Json& j) {
     s.humans = std::clamp(int(j.num("humans", s.humans)), 0, 4);
     s.board = std::clamp(int(j.num("board", AUTO)), 0, BOARDS - 1);
     // a count the board cannot hold (the 400 of older versions) becomes the most it holds
-    s.snakes = std::clamp(int(j.num("snakes", 0)), 0, maxSnakes(s.board));
+    s.snakes = std::clamp(int(j.num("snakes", 0)), EXACT, maxSnakes(s.board));
+    s.exactSnakes = int(j.num("snakes_exact", s.exactSnakes));
     s.fitSnakes();
     s.dqnOnly = j.flag("dqn_only");
     s.touch = std::clamp(int(j.num("touch", TOUCH_NEVER)), 0, TOUCHES - 1);
@@ -89,7 +92,7 @@ bool Settings::save(const std::string& file) const { return writeFile(file, toJs
 
 Json Settings::toJson() const {
     Json j = Json::object();
-    j.set("humans", double(humans)).set("snakes", double(snakes)).set("board", double(board));
+    j.set("humans", double(humans)).set("snakes", double(snakes)).set("snakes_exact", double(exactSnakes)).set("board", double(board));
     j.set("dqn_only", dqnOnly).set("touch", double(touch)).set("comeback", double(comeback)).set("turns_per_second", double(turnsPerSecond)).set("food", double(food));
     j.set("ranking_in_game", showRanking).set("voice", voice).set("ai_after_episode", aiAfterEpisode).set("locked_budget", lockedBudget).set("locked_fuel", double(lockedFuel));
     Json n;

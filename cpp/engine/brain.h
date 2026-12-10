@@ -50,6 +50,8 @@ public:
     static bool save(const std::string& file, const Brain* brain, const std::vector<std::unique_ptr<Snake>>& snakes,
                      int episode);
     static int load(const std::string& file, Brain* brain, const std::vector<std::unique_ptr<Snake>>& snakes);  // -1: none
+    // Each name's best score in that file (the tactics' and the learners'), in no order; empty without one.
+    static std::vector<std::pair<std::string, int>> bests(const std::string& file);
     static int forgetBests(const std::string& file);
 
     // A save state's learning: both networks, the optimizer and the random stream. The replay buffer is not kept: it
