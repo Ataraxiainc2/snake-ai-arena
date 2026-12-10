@@ -9,8 +9,13 @@ history; it was `D:\SC\ISSAGAMES\Snake_Battle_Royale` until then. Every entry of
 release `tactics-latest`, the manifest URL `tools/make_rom.py` writes into the ROM. Paths below written before the
 move (`tactics/X.cpp`) mean `../tactics/cpp/X.cpp` now.
 
-On this PC a freshly built `build/pc/sbr.exe` may be refused by Windows when its `check` links a bundle (LNK1104 on a
-`lnk{...}.tmp` in Temp); Python and Ninja link fine, and the same command works once Windows trusts the executable.
+`sbr check` failed on this PC with LNK1104 on a `lnk{...}.tmp` in Temp: sbr_build put the cached Visual Studio
+TMP/TEMP over the caller's. Fixed 2026-12-10 (a133421); set TMP/TEMP to a folder of your own (build/test/tmp).
+
+`tools/make_rom.py` works only on what changed: a tactic file not checked as it is now goes through `sbr check`
+first (remembered by sha256 in build/cache/battery.json; a FAIL stops the build), the bundle is linked again only
+when an object changed, each bundle keeps the manifest it first got (build/rom/manifests-<target>.json), and an
+unchanged .gdr is not written again (the .7z stores no file times).
 
 ## State (phase 3, 2026-12-05)
 
