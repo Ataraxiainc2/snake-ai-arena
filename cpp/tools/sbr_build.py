@@ -5,7 +5,8 @@
 
 Each tactic file is checked (tools/checker, cached by sha256), its instrumented source wrapped in a namespace of its
 own and compiled to an object cached by the hash of what went in; so after the first build only changed tactics are
-checked and compiled, and the bundle is only linked again. A manifest (<out>.json) lists what the bundle holds.
+checked and compiled, and the bundle is linked again only when one of them changed. A manifest (<out>.json) lists
+what the bundle holds.
 Targets: pc (Windows x64, clang + MSVC libraries), linux-x86_64, android-arm64, android-x86_64.
 """
 
@@ -123,7 +124,8 @@ def build(paths, target: str, out: Path, cache: Path, jobs: int, quiet=False) ->
     t = TARGETS[target]
     env = dict(os.environ)
     if t.get("msvc"):
-        env.update(msvc_env(cache))
+        # the caller's temp folders stay: the cached ones may not be writable from this process (LNK1104)
+        env.update({k: v for k, v in msvc_env(cache).items() if k.upper() not in ("TMP", "TEMP")})
     cxx = compiler(target)
     flags = COMMON + [f"--target={t['triple']}"] + t["cflags"]
     flag_hash = hashlib.sha256((cxx + " ".join(flags)).encode()).hexdigest()[:16]
@@ -183,8 +185,16 @@ def build(paths, target: str, out: Path, cache: Path, jobs: int, quiet=False) ->
         print("COMPILE ERROR (a checked tactic must always compile: report it)\n" + "\n".join(errors[:3]))
         return 2
     out.parent.mkdir(parents=True, exist_ok=True)
+    # nothing changed (the same objects, each named by what went into it): the bundle is not linked again
+    link = [cxx, f"--target={t['triple']}"] + t["lflags"] + [str(o) for o in objs]
+    inputs = hashlib.sha256(" ".join(link).encode()).hexdigest()
+    stamp = out.with_suffix(out.suffix + ".inputs")
+    listing = out.with_suffix(out.suffix + ".json")
+    if out.exists() and listing.exists() and stamp.exists() and stamp.read_text(encoding="utf-8") == inputs:
+        print(f"bundle {out} ({target}): {len(results)} tactics, {failed} rejected, unchanged")
+        return 1 if failed else 0
     tmp = out.with_name(out.stem + ".tmp" + out.suffix)
-    run([cxx, f"--target={t['triple']}"] + t["lflags"] + [str(o) for o in objs] + ["-o", str(tmp)], env)
+    run(link + ["-o", str(tmp)], env)
     os.replace(tmp, out)
     for junk in (".tmp.lib", ".tmp.exp", ".tmp.pdb"):
         p = out.with_name(out.stem + junk)
@@ -193,7 +203,8 @@ def build(paths, target: str, out: Path, cache: Path, jobs: int, quiet=False) ->
     manifest = {"api": 1, "abi": 1, "target": target, "file": out.name,
                 "sha256": hashlib.sha256(out.read_bytes()).hexdigest(),
                 "tactics": [{"name": r.name, "sha256": r.sha256, "chars": r.chars} for r in results]}
-    out.with_suffix(out.suffix + ".json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+    listing.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+    stamp.write_text(inputs, encoding="utf-8")
     print(f"bundle {out} ({target}): {len(results)} tactics, {failed} rejected")
     return 1 if failed else 0
 

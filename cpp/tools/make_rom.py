@@ -7,6 +7,11 @@ The ROM holds the game module (game.so: engine, loader, screens), the tactics bu
 (tactics/tactics-android-arm64.so), its manifest (tactics/manifest.json, with the time it was built) and game.cfg
 (the bundle's name and the manifest URL the game checks for newer tactics at launch).
 
+Only what changed is worked on. A tactic file new since its last check (by its sha256) goes through sbr check (the
+checker, the compiler, 216 positions and a 400-snake crowd) before it may enter the ROM; one that fails stops the
+build. The bundle is linked again only when a tactic changed, the manifest keeps its build time while the bundle
+stays the same, and an unchanged ROM is not written again (its md5 stays, so nothing new reaches the phones).
+
 A .gdr file ("ISSAGDR1"), little-endian: the magic, a u32 file count, then per file its name length (u32), name,
 offset (u64), size (u64) and CRC-32 (u32), then the files' bytes. ISSAGAMDROID unpacks it read-only and loads game.so.
 What is published is the .7z (ISSAR0W5/android/snake_battle_royale.7z): the .gdr alone inside, LZMA2 at its strongest,
@@ -75,8 +80,9 @@ def seven_zip(rom: Path) -> Path:
     exe = shutil.which("7z") or r"C:\Program Files\7-Zip\7z.exe"
     out = rom.with_suffix(".7z")
     out.unlink(missing_ok=True)
-    subprocess.run([exe, "a", "-t7z", "-m0=LZMA2", "-mx9", "-md=64m", "-ms=on", "-bso0", "-bsp0", str(out), str(rom)],
-                   check=True)
+    # no file times stored: the same .gdr always packs to the same bytes
+    subprocess.run([exe, "a", "-t7z", "-m0=LZMA2", "-mx9", "-md=64m", "-ms=on", "-mtm=off", "-mtc=off", "-mta=off",
+                    "-bso0", "-bsp0", str(out), str(rom)], check=True)
     return out
 
 
@@ -89,12 +95,57 @@ def strip(path: Path) -> bytes:
     return data
 
 
+def battery() -> bool:
+    """sbr check on every tactic file not yet checked as it is now; the ones that pass are remembered by sha256."""
+    files = sorted((ROOT.parent / "tactics" / "cpp").glob("*.cpp"))
+    api = hashlib.sha256((ROOT / "include" / "snake_api.h").read_bytes()).hexdigest()
+    key = {f: hashlib.sha256(f.read_bytes() + api.encode()).hexdigest() for f in files}
+    memo = ROOT / "build" / "cache" / "battery.json"
+    passed = json.loads(memo.read_text(encoding="utf-8")) if memo.exists() else {}
+    todo = [f for f in files if key[f] not in passed]
+    if not todo:
+        print(f"tactics: {len(files)} unchanged since their check")
+        return True
+    sbr = ROOT / "build" / "pc" / ("sbr.exe" if os.name == "nt" else "sbr")
+    if not sbr.exists() and builder.main(["--target", "pc" if os.name == "nt" else "linux-x86_64", "--no-bundle"]) != 0:
+        return False
+    print(f"tactics: checking {len(todo)} changed: " + ", ".join(f.stem for f in todo))
+    p = subprocess.run([str(sbr), "check"] + [str(f) for f in todo], cwd=ROOT, capture_output=True, text=True)
+    lines = [line for line in p.stdout.splitlines() if line.startswith(("PASS ", "FAIL "))]
+    for line in lines:
+        print("  " + line)
+    good = {line.split()[1].removesuffix(".cpp:") for line in lines if line.startswith("PASS ")}
+    for f in todo:
+        if f.stem in good:
+            passed[key[f]] = f.name
+    memo.parent.mkdir(parents=True, exist_ok=True)
+    memo.write_text(json.dumps(passed, indent=1) + "\n", encoding="utf-8")
+    failed = [f.stem for f in todo if f.stem not in good]
+    if failed:
+        print("tactics that failed their check (the ROM is not built): " + ", ".join(failed))
+        if not lines:
+            print(p.stdout[-2000:] + p.stderr[-2000:])
+    return not failed
+
+
+def kept_manifest(bundle: Path, kept: Path) -> bytes:
+    """The bundle's manifest: the one it got when first built, kept by its sha256 (its build time stays, and a
+    bundle built again as it was, after a change undone, gives the same ROM)."""
+    sha = hashlib.sha256(bundle.read_bytes()).hexdigest()
+    seen = json.loads(kept.read_text(encoding="utf-8")) if kept.exists() else {}
+    if sha not in seen:
+        seen[sha] = json.dumps(manifest(bundle), indent=1)
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(json.dumps(seen, indent=1) + "\n", encoding="utf-8")
+    return seen[sha].encode()
+
+
 def main(argv) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", default="android-arm64", choices=["android-arm64", "pc"])
     ap.add_argument("--manifest-url", default=DEFAULT_MANIFEST)
     a = ap.parse_args(argv)
-    if builder.main(["--target", a.target, "--no-bundle"]) != 0:
+    if builder.main(["--target", a.target, "--no-bundle"]) != 0 or not battery():
         return 1
     ext = sbr_build.TARGETS[a.target]["ext"]
     name = "tactics-android-arm64.so" if a.target == "android-arm64" else "tactics" + ext
@@ -105,9 +156,9 @@ def main(argv) -> int:
     files = {
         "game.cfg": f"# Snake Battle Royale\nbundle={name}\nmanifest_url={a.manifest_url}\n".encode(),
         f"tactics/{name}": bundle.read_bytes(),
-        "tactics/manifest.json": json.dumps(manifest(bundle), indent=1).encode(),
     }
     out = ROOT / "build" / "rom"
+    files["tactics/manifest.json"] = kept_manifest(bundle, out / f"manifests-{a.target}.json")
     if a.target == "pc":
         stage = out / "pc"
         for n, data in files.items():
@@ -118,8 +169,16 @@ def main(argv) -> int:
     files["game.so"] = strip(ROOT / "build" / a.target / "game.so")
     out.mkdir(parents=True, exist_ok=True)
     rom = out / "snake_battle_royale.gdr"
-    pack(files, rom)
-    for f in (rom, seven_zip(rom)):
+    packed = out / "snake_battle_royale.new"
+    pack(files, packed)
+    archive = rom.with_suffix(".7z")
+    if rom.exists() and archive.exists() and rom.read_bytes() == packed.read_bytes():
+        packed.unlink()
+        print(f"{rom}: unchanged")
+    else:
+        os.replace(packed, rom)
+        seven_zip(rom)
+    for f in (rom, archive):
         data = f.read_bytes()
         print(f"{f}: {len(data):,} bytes, md5 {hashlib.md5(data).hexdigest()}, crc32 {zlib.crc32(data):08x}")
     for n in sorted(files):
