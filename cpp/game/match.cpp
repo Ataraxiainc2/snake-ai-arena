@@ -398,7 +398,7 @@ std::shared_ptr<const Snapshot> Match::snapshot() const {
     return snap_;
 }
 
-// Every snake has died once: the match waits for the players (A or a tap) or goes on by itself after a minute of play.
+// Every snake has died once: the match waits for the players (A) or goes on by itself after a minute of play.
 void Match::beforeNewEpisode() {
     Json e = Json::object();
     e.set("episode", double(arena_->episode + 1)).set("turns", double(arena_->frame)).set("fuel_per_call", double(budget_.perCall));

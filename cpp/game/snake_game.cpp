@@ -1,5 +1,5 @@
 // Snake Battle Royale on ISSAGAMDROID: the game module a ROM carries (gamdroid.h). Every screen is drawn here and
-// played with the pad (or a finger): the setup, the name keyboard, the match with its messages, the standings in
+// played with the pad alone: the setup, the name keyboard, the match with its messages, the standings in
 // the game menu (Start) and the final report. The match itself is match.h; the tactics bundle comes from updates.h;
 // the player's own AI model comments an episode through commentary.h.
 #include <algorithm>
@@ -33,14 +33,12 @@ constexpr uint32_t BG = 0x0E1216, PANEL = 0x000000, WHITE = 0xFFFFFF, DIM = 0x90
 
 enum Screen { SETUP, KEYBOARD, MATCH, MENU, FINAL };
 
-enum Row { PLAYERS, SNAKES, BOARD, RIVALS, TOUCH, COMEBACK, SPEED, FOOD, BUDGET, RANKING, VOICE, AI, NAMES, PLAY, ROWS };
+enum Row { PLAYERS, SNAKES, BOARD, RIVALS, TOUCH, COMEBACK, SPEED, FOOD, BUDGET, VOICE, AI, NAMES, PLAY, ROWS };
 
 // Buttons pressed this frame (edges) with auto-repeat on the directions; the stick counts as the d-pad.
 struct Pads {
     uint32_t held[GAMDROID_PADS] = {}, pressed[GAMDROID_PADS] = {};
     int repeat[GAMDROID_PADS][4] = {};
-    bool touch = false, tap = false;
-    int tx = 0, ty = 0;
 
     static uint32_t withStick(const gd_input& in, int p) {
         uint32_t b = in.buttons[p];
@@ -66,10 +64,6 @@ struct Pads {
             }
             held[p] = now;
         }
-        tap = in.touch && !touch;
-        touch = in.touch != 0;
-        tx = in.touch_x;
-        ty = in.touch_y;
     }
 
     // Every pad's presses together: any player can drive the menus.
@@ -200,7 +194,6 @@ struct Game {
             case BUDGET:
                 return s.lockedBudget ? tr("fijo (torneos)", "fixed (tournaments)", "fixo (torneios)")
                                       : tr("medido en este equipo", "measured on this device", "medido neste aparelho");
-            case RANKING: return s.showRanking ? tr("sí", "yes", "sim") : tr("no", "no", "não");
             case VOICE: return s.voice ? tr("sí", "yes", "sim") : tr("no", "no", "não");
             case AI:
                 return s.aiAfterEpisode ? tr("al final de cada episodio", "at each episode's end", "no fim de cada episódio")
@@ -223,7 +216,6 @@ struct Game {
             case SPEED: return tr("Velocidad", "Speed", "Velocidade");
             case FOOD: return tr("Comida", "Food", "Comida");
             case BUDGET: return tr("Tiempo de pensar", "Thinking budget", "Tempo de pensar");
-            case RANKING: return tr("Posiciones en juego", "Standings in game", "Posições no jogo");
             case VOICE: return tr("Voz (mensajes leídos)", "Voice (messages read aloud)", "Voz (mensagens lidas)");
             case AI: return tr("Comentario de tu IA", "Your AI's comment", "Comentário da sua IA");
             case NAMES: return tr("Nombres", "Names", "Nomes");
@@ -256,7 +248,6 @@ struct Game {
             case SPEED: s.turnsPerSecond = cycle(s.turnsPerSecond, Settings::SPEED_CHOICES, d); break;
             case FOOD: s.food = (s.food + d + Settings::FOODS) % Settings::FOODS; break;
             case BUDGET: s.lockedBudget = !s.lockedBudget; break;
-            case RANKING: s.showRanking = !s.showRanking; break;
             case VOICE: s.voice = !s.voice; break;
             case AI: s.aiAfterEpisode = !s.aiAfterEpisode; break;
             case NAMES:
@@ -303,21 +294,6 @@ struct Game {
         if (b & GD_RIGHT) change(row, 1);
         if (b & GD_A) activate(row);
         else if (b & GD_START) startMatch();
-        if (!pads.tap || screen != SETUP) return;
-        for (int k = 0; k < n; k++) {
-            const int r = shown[size_t(k)];
-            if (pads.ty < rowY(k) - 3 || pads.ty >= rowY(k) + 35) continue;
-            if (r == PLAY) {
-                startMatch();
-            } else if (row != r) {
-                row = r;
-            } else if (r == NAMES && pads.tx >= 1240) {
-                activate(r);
-            } else {
-                change(r, pads.tx < 1000 ? -1 : 1);
-            }
-            return;
-        }
     }
 
     void drawSetup(Canvas& c) {
@@ -402,15 +378,6 @@ struct Game {
         if (b & GD_X) press(SHIFT);
         if (b & GD_Y) press(" ");
         if (b & GD_START) press(DONE);
-        if (!pads.tap) return;
-        for (int r = 0; r <= KEY_ROWS; r++)
-            for (int col = 0; col < KEY_COLS; col++)
-                if (pads.tx >= keyX(col) && pads.tx < keyX(col) + KEY_W && pads.ty >= keyY(r) && pads.ty < keyY(r) + KEY_H) {
-                    kbRow = r;
-                    kbCol = col;
-                    press(keyAt(r, col));
-                    return;
-                }
     }
 
     void drawKeyboard(Canvas& c) {
@@ -561,17 +528,6 @@ struct Game {
             else if (h & GD_LEFT) m.steer(p, 2);
             else if (h & GD_RIGHT) m.steer(p, 3);
         }
-        auto snap = m.snapshot();
-        // a finger steers the first player: toward where it touches
-        if (pads.touch && snap && !snap->humans.empty() && snap->humans[0].head >= 0 && !m.episodeEnded()) {
-            View v = viewOf(*snap);
-            int hx, hy;
-            if (v.place(snap->humans[0].head, hx, hy)) {
-                int dx = pads.tx - (hx + v.cs / 2), dy = pads.ty - (hy + v.cs / 2);
-                if (std::abs(dx) > 2 * v.cs || std::abs(dy) > 2 * v.cs)
-                    m.steer(0, std::abs(dx) > std::abs(dy) ? (dx < 0 ? 2 : 3) : (dy < 0 ? 0 : 1));
-            }
-        }
         if ((b & GD_Y) && m.humans() > 0) burst = BURST_FRAMES;
         if ((b & GD_X) && m.humans() > 0) {
             follow = !follow;
@@ -582,17 +538,16 @@ struct Game {
         if ((b & GD_B) && commentShown) aiUntil = 0;
         if (b & GD_LB) showHelp = !showHelp;
         if (b & GD_RB) showStatus = !showStatus;
-        bool menuTap = pads.tap && pads.tx > W - 90 && pads.ty < 90;
+        if (b & GD_RT) settings.showRanking = !settings.showRanking;
         if (m.episodeEnded()) {
-            // the panel's two buttons: next episode on the left, end the match on the right
-            const bool tapEnd = pads.tap && !menuTap && pads.ty >= END_BUTTONS_Y && pads.tx >= W / 2;
-            if (((b & GD_B) && !commentShown) || tapEnd) {
+            // the panel's two buttons: A the next episode, B ends the match
+            if ((b & GD_B) && !commentShown) {
                 endMatch(true);
                 return;
             }
-            if ((b & GD_A) || (pads.tap && !menuTap)) m.goOn();
+            if (b & GD_A) m.goOn();
         }
-        if ((b & GD_START) || menuTap) {
+        if (b & GD_START) {
             screen = MENU;
             menuScroll = 0;
             menuButton = 0;
@@ -707,6 +662,8 @@ struct Game {
             std::string hint = std::string(tr("Y: buscar tu serpiente · X: ", "Y: find your snake · X: ", "Y: achar sua cobra · X: ")) +
                                (follow ? tr("ver todo el tablero", "whole board", "ver o tabuleiro todo")
                                        : tr("acercar la cámara", "zoom in", "aproximar a câmera")) +
+                               (settings.showRanking ? tr(" · RT: ocultar posiciones", " · RT: hide standings", " · RT: ocultar posições")
+                                                     : tr(" · RT: posiciones", " · RT: standings", " · RT: posições")) +
                                tr(" · LB: ocultar", " · LB: hide", " · LB: ocultar");
             const int hh = Canvas::lineHeight(Size::SMALL) + 2;
             c.blend(4, py - hh - 1, Canvas::textWidth(hint, Size::SMALL) + 10, hh, PANEL, 110);
@@ -733,7 +690,7 @@ struct Game {
             c.blend(W - hw - 12, H - hudH - 2, hw + 10, hudH, PANEL, 60);
             c.text(W - 7, H - hudH - 1, hud, 0x6E7C84, Size::SMALL, Align::RIGHT);
         }
-        if (m.settings().showRanking && !s.standings.empty()) drawRanking(c, s);
+        if (settings.showRanking && !s.standings.empty()) drawRanking(c, s);
         if (m.countdown() && hold) {
             int n = (m.holdFrames() + FPS - 1) / FPS;
             c.text(W / 2, H / 2 - 90, std::to_string(std::max(1, n)), WHITE, Size::DIGITS, Align::CENTER);
@@ -886,16 +843,13 @@ struct Game {
         if (b & (GD_LB | GD_LT)) menuScroll = std::max(0, menuScroll - MENU_ROWS);
         if (b & (GD_RB | GD_RT)) menuScroll = std::min(last, menuScroll + MENU_ROWS);
         if (b & (GD_LEFT | GD_RIGHT)) menuButton ^= 1;
-        bool tapGoOn = pads.tap && pads.ty > H - 80 && pads.tx < W / 2;
-        bool tapEnd = pads.tap && pads.ty > H - 80 && pads.tx >= W / 2;
-        // X (or its button) asks the player's AI about the episode so far, then the match goes on
-        bool askAi = ai.available() && !ai.waiting() &&
-                     ((b & GD_X) || (pads.tap && pads.ty > H - 132 && pads.ty <= H - 92 && std::abs(pads.tx - W / 2) < 260));
+        // X asks the player's AI about the episode so far, then the match goes on
+        bool askAi = ai.available() && !ai.waiting() && (b & GD_X);
         if (askAi) askComment();
-        if ((b & (GD_B | GD_START)) || tapGoOn || askAi || ((b & GD_A) && menuButton == 0)) {
+        if ((b & (GD_B | GD_START)) || askAi || ((b & GD_A) && menuButton == 0)) {
             screen = MATCH;
             match->frame(FPS, true);  // the players are marked before anything moves
-        } else if (tapEnd || ((b & GD_A) && menuButton == 1)) {
+        } else if ((b & GD_A) && menuButton == 1) {
             endMatch(true);
         }
     }
@@ -991,7 +945,7 @@ struct Game {
         int last = std::max(0, int(report.size()) - 22);
         if (b & GD_UP) finalScroll = std::max(0, finalScroll - 1);
         if (b & GD_DOWN) finalScroll = std::min(last, finalScroll + 1);
-        if ((b & (GD_A | GD_B | GD_START)) || pads.tap) screen = SETUP;
+        if (b & (GD_A | GD_B | GD_START)) screen = SETUP;
     }
 
     void drawFinal(Canvas& c) {

@@ -210,6 +210,13 @@ int main(int argc, char** argv) {
         for (int k = 1; k <= 8; k++) shots.push_back({xPresses[0] + 2 * fps + k, "follow_" + std::to_string(k)});
     }
     for (int k = 1; k < seconds / 5; k++) shots.push_back({play + k * 5 * fps, "play_" + std::to_string(k * 5) + "s"});
+    // RT shows the live standings a quarter of the way in (pictured a second later) and hides them a second after that
+    if (seconds >= 8) {
+        const int rt = play + seconds * fps / 4;
+        presses.push_back({rt, GD_RT});
+        presses.push_back({rt + 2 * fps, GD_RT});
+        shots.push_back({rt + fps, "standings"});
+    }
     // HARNESS_KEYBOARD=1: before the match, the name keyboard: Names, then A (capital by itself), right, A (small),
     // X (Shift), right, A (capital), pictured; Start keeps the name ("setup_named")
     if (std::getenv("HARNESS_KEYBOARD")) {
