@@ -1,8 +1,8 @@
-// SNAKES.py's game (Game.step_simulation and what it calls), in cells, as the Kotlin arena's Arena.kt. One tick:
+// The game, in cells. One tick:
 // every snake chooses (tactics in parallel: they only read the turn's state), all move (wrap while the score before
 // the move is below 200), the collision grid is rebuilt, then in list order each snake eats (first food in list
 // order on its head; ties go to the first snake) and is checked for death with its score after eating; rewards;
-// finally the dead drop food on every 2nd cell and respawn. Food and respawn positions come from Python's Mersenne
+// finally the dead drop food on every 2nd cell and respawn. Food and respawn positions come from a Mersenne
 // Twister with the same calls in the same order, so a game depends only on its seed and its tactics.
 #pragma once
 
@@ -34,7 +34,7 @@ struct GameEvent {
     int64_t turn;
 };
 
-// After a death: back on the board at once (SNAKES.py), out until the next episode (the episode ends when one
+// After a death: back on the board at once, out until the next episode (the episode ends when one
 // snake is left), or back only while fewer than half the snakes have fallen in this episode (then out).
 enum Comeback { COMEBACK_ALWAYS, COMEBACK_NEVER, COMEBACK_AUTO };
 

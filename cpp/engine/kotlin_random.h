@@ -1,5 +1,5 @@
-// kotlin.random.Random(seed: Long): the XorWow generator the Kotlin arena's DQN (Brain) and check battery use, with
-// the same nextInt(until) and nextDouble(), so both draw the same numbers from the same seed.
+// The XorWow generator the DQN (Brain) and the check battery use: nextInt(until) and nextDouble() from a 64-bit
+// seed, the same numbers on every machine.
 #pragma once
 
 #include <cstdint>

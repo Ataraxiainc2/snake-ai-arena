@@ -1,16 +1,10 @@
 """Digest parity: runs `bench --no-files --no-time-limit --seed 7 --digest 100` on several boards with this PC's
-build (1 thread and all threads), optionally on an Android phone over adb, and optionally with the Kotlin arena, and
-compares every digest line.
+build (1 thread and all threads) and optionally on an Android phone over adb, and compares every digest line.
 
-    py -3.15 tools/parity.py [--adb] [--kotlin "path/to/snake-arena-kotlin.bat" --kotlin-cwd D:/SC/PYGAMES] [--dqn]
-
-The Kotlin arena on the organizer's PC runs only with the organizer's key: pass --kotlin only when the organizer
-runs this (or allowed it).
+    py -3.15 tools/parity.py [--adb] [--dqn]
 """
 import argparse
 import os
-import re
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -33,8 +27,8 @@ def digests(text: str):
     return [l.strip() for l in text.splitlines() if l.startswith("digest turn")]
 
 
-def run(cmd, cwd=None, shell=False):
-    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, shell=shell)
+def run(cmd, cwd=None):
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
     if p.returncode != 0:
         print(p.stdout[-800:] + p.stderr[-800:])
     return p.stdout
@@ -45,8 +39,6 @@ def main() -> int:
     ap.add_argument("--sbr", default=str(ROOT / "build" / "pc" / ("sbr.exe" if os.name == "nt" else "sbr")))
     ap.add_argument("--adb", action="store_true", help="also run the android-arm64 build on the phone")
     ap.add_argument("--adb-exe", default=str(Path.home() / "AppData/Local/Android/Sdk/platform-tools/adb.exe"))
-    ap.add_argument("--kotlin", help="the Kotlin arena's launcher (organizer only)")
-    ap.add_argument("--kotlin-cwd", default="D:/SC/PYGAMES")
     ap.add_argument("--dqn", action="store_true", help="also boards with DQN snakes")
     a = ap.parse_args()
     boards = dict(BOARDS, **(DQN_BOARDS if a.dqn else {}))
@@ -66,9 +58,6 @@ def main() -> int:
         if a.adb:
             cmd = f"chmod 755 {PHONE_DIR}/sbr && cd {PHONE_DIR} && ./sbr {' '.join(args)} --threads 8"
             cols["phone arm64 8 threads"] = digests(run([a.adb_exe, "shell", cmd]))
-        if a.kotlin:
-            cols["kotlin"] = digests(run(f'"{a.kotlin}" {" ".join(shlex.quote(x) for x in args)}',
-                                         cwd=a.kotlin_cwd, shell=True))
         ref = cols["pc 1 thread"]
         same = all(v == ref and v for v in cols.values())
         bad += not same

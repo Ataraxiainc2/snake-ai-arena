@@ -1,9 +1,9 @@
-// SNAKES.py's built-in learners in "unified" mode (as the Kotlin arena's Brain.kt): one Double DQN
+// The built-in learners: one Double DQN
 // (23 -> 64 -> 64 -> 4, ReLU) shared by every DQN snake, trained once per tick on 64 samples of a 30,000-step replay
 // buffer that every snake (tactics too) feeds. Huber loss, gradient norm clipped to 2, Adam (lr 5e-4), Polyak target
 // update (tau 0.01), gamma 0.92, epsilon from 1.0 to 0.02 over ~1500 steps per snake. Moves are shielded: never a
 // lethal move or a pocket smaller than the snake while another move exists; after half the starvation limit, toward
-// the target food. Float arithmetic in the Kotlin order; build with -ffp-contract=off.
+// the target food. Float arithmetic in a fixed order; build with -ffp-contract=off.
 #pragma once
 
 #include <cstdint>
@@ -46,7 +46,7 @@ public:
         std::vector<float> t1_, t2_, d1_, d2_;
     };
 
-    // q_tables (the Kotlin arena's q_tables_kotlin.bin layout): the network and, per name, epsilon, steps and best.
+    // q_tables: the network and, per name, epsilon, steps and best.
     static bool save(const std::string& file, const Brain* brain, const std::vector<std::unique_ptr<Snake>>& snakes,
                      int episode);
     static int load(const std::string& file, Brain* brain, const std::vector<std::unique_ptr<Snake>>& snakes);  // -1: none

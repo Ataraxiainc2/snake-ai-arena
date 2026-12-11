@@ -1,4 +1,4 @@
-// SNAKES.py's constants, in cells and turns (as the Kotlin arena's Rules.kt).
+// The game's constants, in cells and turns.
 #pragma once
 
 #include <algorithm>
@@ -48,7 +48,7 @@ inline std::string humanName(int player, int humans) {
     return humans == 1 ? std::string(HUMAN_NAME) : "Human " + std::to_string(player + 1);
 }
 
-// SNAKES.py's default_arena: tactics + 3 snakes (min 10), 0.8 foods per snake (min 8).
+// The default arena: tactics + 3 snakes (min 10), 0.8 foods per snake (min 8).
 inline int defaultSnakes(int tactics, int max = 400) { return std::min(max, std::max(10, tactics + 3)); }
 inline int defaultFoods(int snakes) { return std::max(8, int(std::nearbyint(snakes * 0.8))); }
 
@@ -60,7 +60,7 @@ inline void board(int snakes, int& w, int& h) {
     if (snakes > CROWD) { w = 390; h = 180; } else { w = 195; h = 90; }
 }
 
-// Time budget per decide() call (Kotlin's): 100 ms shared by all snakes, between 0.1 ms and 15 ms. Kept for the
+// Time budget per decide() call: 100 ms shared by all snakes, between 0.1 ms and 15 ms. Kept for the
 // statistics; what cuts a call off here is fuel.
 inline int64_t budgetNanos(int snakes) {
     return std::clamp<int64_t>(100'000'000LL / std::max(1, snakes), 100'000LL, 15'000'000LL);
@@ -73,9 +73,9 @@ inline int64_t budgetNanos(int snakes) {
 constexpr int64_t FUEL_PER_MS = 250'000;
 inline int64_t budgetFuel(int snakes) { return budgetNanos(snakes) * FUEL_PER_MS / 1'000'000; }
 
-// As the Kotlin arena, which plays a call over twice its time budget at random: a call is cut off (a timeout, a
+// A call is cut off (a timeout, a
 // random move) only at twice its fuel budget, while its nanosLeft() reaches 0 at the budget itself. So a tactic that
-// stops searching at nanosLeft() <= 0 keeps the best move it found, as in Kotlin.
+// stops searching at nanosLeft() <= 0 keeps the best move it found.
 constexpr int64_t CUTOFF_FACTOR = 2;
 
 // Call depth and memory per tactic instance.

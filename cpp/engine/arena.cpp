@@ -420,7 +420,7 @@ void Arena::tick() {
     // 5. deaths and respawn
     if (anyDeath) {
         // who died is fixed now: a snake that died this tick still drops food and respawns even if the episode
-        // ended (and everyone respawned) earlier in this loop, as SNAKES.py's died_map does
+        // ended (and everyone respawned) earlier in this loop
         for (auto& s : snakes) died_[size_t(s->id)] = aliveAtStart_[size_t(s->id)] && !s->alive;
         bool renewed = false;  // a new episode began in this loop: everyone who died comes back
         for (auto& sp : snakes) {
@@ -792,7 +792,7 @@ const std::vector<int>& Arena::validMoves(const Snake& s) const {
     return s.body.size() >= 2 ? VALID[s.dir] : VALID[4];
 }
 
-// prev_state, prev_head and the target, as SNAKES.py's step 1 for every snake.
+// prev_state, prev_head and the target, for every snake.
 void Arena::observe(Snake& s, Features& f, bool full) {
     f.bind(s, false);
     f.target();
@@ -804,7 +804,7 @@ void Arena::observe(Snake& s, Features& f, bool full) {
     s.prevHy = s.hy;
 }
 
-// Whether this turn's step of s goes to the replay buffer: up to 50 snakes every snake's, as SNAKES.py; with more,
+// Whether this turn's step of s goes to the replay buffer: up to 50 snakes every snake's; with more,
 // the DQN snakes' and 32 others' in rotation.
 bool Arena::learns(const Snake& s) const {
     if (cfg.fullState || snakes.size() <= 50 || s.kind == Kind::DQN) return true;
@@ -863,7 +863,7 @@ void Arena::fillPerception(Snake& s, Features& f) {
     p.stateVector16 = Access::view(s.prevState, 16);
 }
 
-// SNAKES.py's choose_action bookkeeping, in list order (random fallbacks use the game's Python RNG).
+// The choices' bookkeeping, in list order (random fallbacks use the game's RNG).
 void Arena::applyTacticChoice(Snake& s) {
     const std::vector<int>& valid = validMoves(s);
     auto isValid = [&](int m) { return std::find(valid.begin(), valid.end(), m) != valid.end(); };
@@ -873,7 +873,7 @@ void Arena::applyTacticChoice(Snake& s) {
     s.fuelMax = std::max(s.fuelMax, s.fuelUsed);
     int chosen = s.chosen;
     if (s.fault == sapi::detail::FUEL) {
-        // cut off at twice the fuel budget: the turn is lost, as a Kotlin call over twice its time budget
+        // cut off at twice the fuel budget: the turn is lost
         s.timeouts++;
         chosen = valid[size_t(rng.choiceIndex(int(valid.size())))];
     } else {

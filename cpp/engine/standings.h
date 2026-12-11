@@ -1,4 +1,4 @@
-// The standings, the same on the PC and the phone (as the Kotlin arena's Standings.kt): every snake by its place in
+// The standings, the same on the PC and the phone: every snake by its place in
 // this episode. line(): compact; detail(): the pause screen's, with deaths by cause and more.
 #pragma once
 

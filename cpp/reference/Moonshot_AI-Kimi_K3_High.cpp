@@ -1,5 +1,4 @@
-// Reference port (organizer's, not an entry) of tactics/py/Moonshot_AI-Kimi_K3_High.py, move for move as the Kotlin
-// arena's arena/reference/Reference.kt (KimiK3High). Written in the safe subset; plays as "ref-<file name>".
+// Reference tactic (organizer's, not an entry). Written in the safe subset; plays as "ref-<file name>".
 #include "snake_api.h"
 
 using namespace sapi;

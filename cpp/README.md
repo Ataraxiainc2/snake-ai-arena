@@ -1,29 +1,27 @@
 # Snake Battle Royale (C++)
 
-The C++ engine of Snake Battle Royale: the same game as the Kotlin arena (`arena/engine`), cell for cell and random
-number for random number, with tactics written in a safe subset of C++ and loaded from one shared library (a
+The engine of Snake Battle Royale, with tactics written in a safe subset of C++ and loaded from one shared library (a
 "bundle"). It builds for Windows (PC), Linux and Android (arm64, x86_64). The engine has no platform code; the
 Android app (ISSAGAMDROID) links `sbr_engine` and `sbr_loader` and draws the game itself.
 
 ```
 include/snake_api.h     the tactic API (what a tactic sees), no includes
 include/sbr_bundle.h    the bundle's C entry table
-engine/                 the game: Arena, Rules, Body, PyRandom, FoodRace, features, Brain (DQN), telemetry...
+engine/                 the game: Arena, Rules, Body, the random generators, FoodRace, features, Brain (DQN), telemetry...
 runtime/                linked into every bundle: fuel, memory and fault handling around each call
 loader/                 opens a bundle (LoadLibrary / dlopen) and checks its ABI
 runner/                 sbr: the PC runner (check, run, bench)
-reference/              the organizer's reference tactics, ported from arena/reference
+reference/              the organizer's reference tactics
 tools/checker/          sbr_check.py: the safe-subset checker
 tools/sbr_build.py      builds a bundle from tactic files
 tools/build.py          builds the engine, the runner and the reference bundle for one target
-tools/parity.py         compares game digests across builds, machines and (organizer only) the Kotlin arena
-tools/tactic_parity.py  plays each tactic (or all together) here and in the Kotlin arena and compares the digests
+tools/parity.py         compares game digests across builds and machines (PC threads, a phone over adb)
+tools/make_rom.py       builds the ROM for EmuGaMind (only changed tactics are checked again)
 tests/                  the checker test and its bad tactics
 ```
 
-The competing tactics live outside this folder, in `../tactics/cpp/` (the 19 published Kotlin tactics, translated
-move for move), with `rules_cpp.txt`, the rules given to the models (`../tools/rules_chat_cpp.txt`: the short chat
-version). Run every command below from `cpp/`.
+The competing tactics live outside this folder, in `../tactics/cpp/`, with `rules_cpp.txt`, the rules given to the
+models (`rules_chat_cpp.txt`: the short chat version). Run every command below from `cpp/`.
 
 ## Build
 
@@ -69,8 +67,6 @@ Tests and parity:
 ```
 py -3.15 tests/test_checker.py       # bad tactics rejected or contained, reference tactics accepted
 py -3.15 tools/parity.py --adb --dqn # same digests on 1 and all threads, and on a phone over adb
-py -3.15 tools/tactic_parity.py --kotlin <launcher> --budget-us 10000000 [--all]
-                                     # organizer only: each tactic against its Kotlin original
 ```
 
 ## The safe subset
@@ -94,18 +90,16 @@ public:
 };
 ```
 
-The API (`include/snake_api.h`) has the names of the Kotlin arena's `Api.kt`: `Perception` (board size, turn, own
+The API (`include/snake_api.h`): `Perception` (board size, turn, own
 body, foods, enemies, the `bodies` count per cell, collision rules, `validMoves`, scratch arrays `marks`/`queue`
 with `newMark()`, `foodRivalDistance`, `fuelLeft()`, `nanosLeft()`), `Move`, `Enemy`, `View<T>` (read-only,
 bounds-checked, `contains`/`indexOf`), `Vec<T>` (a growable, bounds-checked array, the only memory a tactic owns),
 `abs/min/max/clamp/sqrt/floor/ceil/floorMod` and `INT_MAX_VALUE/INT_MIN_VALUE/LONG_MAX_VALUE/LONG_MIN_VALUE`.
 
-`nanosLeft()` is Kotlin's, on a clock made of fuel: the call's time budget less the fuel used so far at the rate the
+`nanosLeft()` is a clock made of fuel: the call's time budget less the fuel used so far at the rate the
 budget gives (the whole fuel stands for the whole budget: 4 ns per unit with today's rules; with unlimited fuel,
 `bench --no-time-limit`, the fuel the budget would get). So a tactic that scales its search to the time left plays
-the same moves on every machine. In the Kotlin arena the same call reads the wall clock, so a Kotlin tactic that
-uses it is not repeatable there (a GC pause or a JIT compile changes its moves); `tools/tactic_parity.py --budget-us`
-gives both sides a budget no call reaches, for an exact comparison.
+the same moves on every machine.
 
 The checker (`tools/checker/sbr_check.py`) parses the file with clang (`-ast-dump=json`) and refuses:
 
@@ -127,9 +121,8 @@ from floating point to integers saturate like Java's. A file's verdict is cached
 checker and `snake_api.h`.
 
 At run time each `decide()` call gets a fuel budget (`Rules::budgetFuel`: 250,000 units per millisecond of the
-Kotlin arena's time budget, 62,500 at 400 snakes), a call depth limit (512) and 1 MiB of memory per instance.
-`nanosLeft()` reaches 0 when the budget is spent; as in Kotlin (a call over twice its time budget plays at random),
-a call is cut off only at twice the budget (`Rules::CUTOFF_FACTOR`) and then loses its turn (a timeout: a random
+time budget, 62,500 at 400 snakes; the game scales it to the device), a call depth limit (512) and 1 MiB of memory per instance.
+`nanosLeft()` reaches 0 when the budget is spent; a call is cut off only at twice the budget (`Rules::CUTOFF_FACTOR`) and then loses its turn (a timeout: a random
 valid move, counted in the telemetry). So a tactic that stops at `nanosLeft() <= 0` keeps its best move. An index out of range, division by zero, too deep recursion or too much memory stop the call the
 same way and count as errors. Storage a `Vec` gives up while growing is freed only after the call, so a stale
 reference never reads freed memory. Fuel, not wall time, decides cut-offs, so a game depends only on its seed,

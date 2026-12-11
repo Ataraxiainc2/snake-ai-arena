@@ -1,4 +1,4 @@
-// The lines at the top centre of the board, as the Kotlin game showed them, in short plain words: each snake's rule
+// The lines at the top centre of the board, in short plain words: each snake's rule
 // changes and death, the fastest to 10 points, a new leader, the all-time top 5 every 4 minutes, and reports at
 // their own pace (each player's place, the food, the AI models, the DQN snakes, the best human player, a hint, facts
 // about how machines and people learn). Times are the match's play clock (ms while it plays, not while paused).
@@ -18,7 +18,7 @@
 
 namespace game {
 
-// How urgent a line is to hear, first the most urgent, and how long it stays worth hearing (as the Kotlin game):
+// How urgent a line is to hear, first the most urgent, and how long it stays worth hearing:
 // what happens to a player now, the game's news, what is still true a minute later, and last the other snakes.
 enum class Voice { PLAYER, GAME, INFO, RIVAL };
 

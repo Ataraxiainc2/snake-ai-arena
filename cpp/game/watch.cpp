@@ -130,7 +130,7 @@ void Watch::speak(const std::string& text, Voice voice, int64_t now) {
     for (size_t p; (p = t.find(" · ")) != std::string::npos;) t.replace(p, std::string(" · ").size(), ". ");
     for (size_t p; (p = t.find(" (")) != std::string::npos;) t.replace(p, 2, ", ");
     for (size_t p; (p = t.find(')')) != std::string::npos;) t.erase(p, 1);
-    // the AI models by their model name in plain words, as on the Kotlin game's voice
+    // the AI models by their model name in plain words
     if (ctx_.arena)
         for (auto& sp : ctx_.arena->snakes) {
             if (sp->kind != sbr::Kind::TACTIC) continue;

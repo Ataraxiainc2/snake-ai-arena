@@ -1,8 +1,8 @@
-// check: what happens to a tactic file before it plays (the Kotlin arena's Check.kt): the safe-subset checker and the
+// check: what happens to a tactic file before it plays: the safe-subset checker and the
 // compiler (tools/sbr_build.py builds a bundle of the files), then 216 random positions on two boards in every rule
 // phase and a crowd test (400 snakes on 390 x 180, the 400-snake fuel budget). Each call is cut off at twice its
 // budget, as in a game. FAIL: rejected by the checker, any fault or invalid move, a median call cut off. WARNING: the
-// crowd average above the budget. Positions come from the same generator as the Kotlin check.
+// crowd average above the budget.
 #include <algorithm>
 #include <cinttypes>
 #include <cstdio>

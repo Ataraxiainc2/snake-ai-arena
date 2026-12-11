@@ -1,6 +1,6 @@
 // What the game keeps in its save folder (the console's save folder, which EmuGaMind takes to Google Drive): the
-// setup of the next match, the human players' history by name (players.json, the layout the Kotlin game wrote, so
-// old records carry over) and the last matches with their budget (games.json).
+// setup of the next match, the human players' history by name (players.json) and the last matches with their
+// budget (games.json).
 #pragma once
 
 #include <array>

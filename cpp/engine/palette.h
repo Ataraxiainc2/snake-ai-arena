@@ -1,4 +1,4 @@
-// Snake colours that stay apart on a black board (as the Kotlin arena's Palette.kt): each new colour is, of all the
+// Snake colours that stay apart on a black board: each new colour is, of all the
 // candidates, the one farthest (in CIELAB) from every colour already taken. White (food), the alert red and the
 // human players' colours are taken first, so no snake looks like them.
 #pragma once

@@ -1,4 +1,4 @@
-// telemetry.json: the Kotlin arena's telemetry_kotlin.json layout (one line per ranking row and per tactic). ms are
+// telemetry.json: one line per ranking row and per tactic. ms are
 // per decide() call (wall clock, for information); "timeouts" counts calls cut off for lack of fuel.
 #pragma once
 

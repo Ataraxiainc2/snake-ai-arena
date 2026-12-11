@@ -1,5 +1,5 @@
 // Points of the board (foods, heads) sorted into square buckets, for exact "nearest" questions without looking at
-// every point (as the Kotlin arena's PointGrid.kt). The bucket side divides both board sides, so every bucket is
+// every point. The bucket side divides both board sides, so every bucket is
 // whole, and a bucket first reached r rings away from the one holding (x, y) is at least (r - 1) * side + 1 cells
 // away along one axis (the shorter way round while toroidal). Each search walks the rings outward and stops at the
 // first one that cannot hold anything as near as what it already found, so its answer is the full scan's, ties

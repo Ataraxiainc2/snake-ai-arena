@@ -167,7 +167,7 @@ bool write(const std::string& file, const Arena& a, const Brain* brain, const Fi
                  {"seed", num(a.cfg.seed)},
                  {"run", object(run)}};
     std::string readme =
-        "C++ arena (Snake_Battle_Royale), same game as SNAKES.py in cells. Layout as telemetry.json: ranking rows = "
+        "Snake Battle Royale. ranking rows = "
         "[rank, name, ranking_score, max_score, code_chars, code_factor, type]; llm.<name>: max (all games) / "
         "max_game (this game) / now score, foods, deaths by cause, death_score_phase, killed_by, ms = decide() wall "
         "time per call (avg, p99, max, over_budget = calls above arena.budget_ms, the time the fuel per call stands for on this device), fuel = units per call (avg, max); "

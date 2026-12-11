@@ -1,6 +1,6 @@
 // exp and integer powers computed with +, -, *, / only (in double-double precision, then rounded), so they give the
-// same bits on every IEEE machine whatever its C library. The JVM's Math.exp / Math.pow are within 1 ulp; these are
-// correctly rounded in all but very rare cases, so they agree with the Kotlin arena almost always (see HANDOFF.md).
+// same bits on every IEEE machine whatever its C library. They are correctly rounded in all but very rare
+// cases.
 #pragma once
 
 #include <cmath>

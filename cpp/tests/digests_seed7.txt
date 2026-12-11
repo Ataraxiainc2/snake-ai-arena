@@ -1,5 +1,5 @@
 # C++ engine digests, reference tactics only (identical on PC 1/24 threads and on the phone, arm64, 8 threads).
-# Each block: the bench arguments, then its digest lines. Compare with the Kotlin arena's output of the same arguments.
+# Each block: the bench arguments, then its digest lines.
 
 bench --no-files --no-time-limit --seed 7 --digest 100
 digest turn 2100 crc f7ba936e best 163

@@ -1,5 +1,5 @@
-// CPython's random module (Mersenne Twister MT19937) for the calls SNAKES.py's engine makes: seed(int), randint,
-// choice and random(). Same seed, same calls: the same numbers as Python and as the Kotlin arena's PyRandom.
+// The game's random numbers: Mersenne Twister MT19937 with CPython's seed(int), randint, choice and random().
+// Same seed, same calls: the same numbers on every machine.
 #pragma once
 
 #include <cstdint>

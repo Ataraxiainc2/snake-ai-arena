@@ -3,7 +3,7 @@ name: Check tactic
 on:
   pull_request:
   push:
-    paths: ["tactics/**", "SNAKES.py", "kotlin/**", "cpp/**", ".github/workflows/check-tactic.yml"]
+    paths: ["tactics/**", "cpp/**", ".github/workflows/check-tactic.yml"]
 
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Files to check
         id: files
         shell: bash
@@ -29,69 +29,23 @@ jobs:
           THIS_REPO: ${{ github.repository }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
-            # a push checks every Python and Kotlin entry; C++ entries are checked by bundle.yml before it publishes
-            echo "py=all" >> "$GITHUB_OUTPUT"; echo "kt=all" >> "$GITHUB_OUTPUT"; exit 0
+            # a push is checked by bundle.yml before it publishes
+            echo "cpp=" >> "$GITHUB_OUTPUT"; exit 0
           fi
           changed=$(git diff --name-only --diff-filter=AMR "origin/$BASE...HEAD")
           printf 'Changed files:\n%s\n' "$changed"
           if [ "$HEAD_REPO" != "$THIS_REPO" ]; then
-            bad=$(printf '%s\n' "$changed" | grep -v -E '^(tactics/py/[A-Za-z0-9._-]+\.py|tactics/kt/[A-Za-z0-9._-]+\.kt|tactics/cpp/[A-Za-z0-9._-]+\.cpp)$' || true)
+            bad=$(printf '%s\n' "$changed" | grep -v -E '^tactics/cpp/[A-Za-z0-9._-]+\.cpp$' || true)
             if [ -n "$bad" ]; then
-              echo "::error::A submission may only add or change tactics/py/Lab-Model_Name.py, tactics/kt/Lab-Model_Name.kt or tactics/cpp/Lab-Model_Name.cpp (letters, digits, . _ - only)."
+              echo "::error::A submission may only add or change tactics/cpp/Lab-Model_Name.cpp (letters, digits, . _ - only)."
               exit 1
             fi
-          fi
-          py=$(printf '%s\n' "$changed" | grep -E '^tactics/py/[A-Za-z0-9._-]+\.py$' | tr '\n' ' ' || true)
-          kt=$(printf '%s\n' "$changed" | grep -E '^tactics/kt/[A-Za-z0-9._-]+\.kt$' | tr '\n' ' ' || true)
-          if printf '%s\n' "$changed" | grep -v '^tactics/kt/' | grep -q -E '^(SNAKES\.py|kotlin/)'; then
-            [ -z "$py" ] && py=all; [ -z "$kt" ] && kt=all
           fi
           cpp=$(printf '%s\n' "$changed" | grep -E '^tactics/cpp/[A-Za-z0-9._-]+\.cpp$' | sed 's#^#../#' | tr '\n' ' ' || true)
           if printf '%s\n' "$changed" | grep -q -E '^(cpp/|tactics/cpp/rules_cpp\.txt$)'; then
             cpp=all
           fi
-          echo "py=$py" >> "$GITHUB_OUTPUT"
-          echo "kt=$kt" >> "$GITHUB_OUTPUT"
           echo "cpp=$cpp" >> "$GITHUB_OUTPUT"
-      - name: Install torch (only if a checked tactic imports it)
-        if: steps.files.outputs.py != ''
-        shell: bash
-        env:
-          FILES: ${{ steps.files.outputs.py }}
-        run: |
-          [ "$FILES" = all ] && FILES=$(ls tactics/py/*.py | tr '\n' ' ')
-          if grep -l -E '^\s*(import|from)\s+torch' $FILES >/dev/null 2>&1; then
-            pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
-          fi
-      - name: Anti-cheat audit and timing battery (Python)
-        if: steps.files.outputs.py != ''
-        shell: bash
-        env:
-          FILES: ${{ steps.files.outputs.py }}
-        run: |
-          [ "$FILES" = all ] && FILES=""
-          python -I SNAKES.py --check $FILES
-      - uses: actions/setup-java@v6
-        if: steps.files.outputs.kt != ''
-        with:
-          distribution: zulu
-          java-version: "27"
-      - name: Build the Kotlin arena
-        if: steps.files.outputs.kt != ''
-        working-directory: kotlin
-        run: ./gradlew --no-daemon -q installDist
-      - name: Kotlin engine tests (identical to SNAKES.py, audit)
-        if: steps.files.outputs.kt == 'all'
-        working-directory: kotlin
-        run: ./gradlew --no-daemon -q test
-      - name: Anti-cheat audit, compile and timing battery (Kotlin)
-        if: steps.files.outputs.kt != ''
-        shell: bash
-        env:
-          FILES: ${{ steps.files.outputs.kt }}
-        run: |
-          [ "$FILES" = all ] && FILES=""
-          "$HOME/.snake-arena/build/install/snake-arena-kotlin/bin/snake-arena-kotlin" check $FILES
       - name: Build the C++ runner
         if: steps.files.outputs.cpp != ''
         working-directory: cpp

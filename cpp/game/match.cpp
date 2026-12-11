@@ -349,7 +349,7 @@ void Match::publish(bool standings) {
     s->width = a.width;
     s->height = a.height;
     s->cells.assign(size_t(a.cells), 0);
-    // a head flashes red while a rule changes for its snake, as in SNAKES.py
+    // a head flashes red while a rule changes for its snake
     bool blink = (playMs_ / BLINK_MS) % 2 == 0;
     s->links.assign(size_t(a.cells), 0);
     const int w = a.width;

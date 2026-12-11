@@ -15,7 +15,7 @@
 
 namespace sbr {
 
-// Command-line options as --name value pairs (and bare --flags), as the Kotlin arena's Options.
+// Command-line options as --name value pairs (and bare --flags).
 class Options {
 public:
     explicit Options(const std::vector<std::string>& args) {
@@ -75,10 +75,10 @@ inline int cpuCount() { return std::max(1u, std::thread::hardware_concurrency())
 inline std::string defaultBundle(const std::string& name) { return "build/bundles/" + bundleFile(name); }
 
 // The organizer's reference ports (reference/*.cpp, checked and compiled like any tactic), named ref-<file>[#k],
-// in the Kotlin arena's order: Kimi K3 High, Opus 5.5 IAN, Opus 5.5 NAI, Skeleton.
+// in this order: Kimi K3 High, Opus 5.5 IAN, Opus 5.5 NAI, Skeleton.
 std::vector<std::unique_ptr<TacticEntry>> referenceEntries(const Bundle& refs, int copies);
 
-// CRC32 of the game state (the Kotlin arena's Bench.digest): per snake id, life, score and cells, then the foods.
+// CRC32 of the game state: per snake id, life, score and cells, then the foods.
 std::string digest(const Arena& a);
 
 // Keeps a loop at fps turns per second (0 = as fast as possible).

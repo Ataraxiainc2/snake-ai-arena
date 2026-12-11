@@ -1,4 +1,4 @@
-// run: the unattended tournament (the Kotlin arena's Runner.kt). Games follow each other until --hours (or --ticks)
+// run: the unattended tournament. Games follow each other until --hours (or --ticks)
 // is up; the bundle's tactics play, spare slots are learning DQN snakes; every --save-minutes and at each episode's
 // end the telemetry and the DQN weights are saved in --out.
 #include <atomic>

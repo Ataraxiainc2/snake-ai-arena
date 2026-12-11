@@ -5,7 +5,7 @@
 
 #include "common.h"
 
-static const char* USAGE = R"(Snake Battle Royale - C++ arena (same game as SNAKES.py and the Kotlin arena)
+static const char* USAGE = R"(Snake Battle Royale - C++ arena
 
   check [FILE.cpp ...]        check, compile and test tactic files (all of ../tactics/cpp/ when none is given):
                               the safe-subset checker, then 216 random positions and a 400-snake crowd

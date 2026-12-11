@@ -1,5 +1,5 @@
-// SNAKES.py's per-snake views of the board: the target food (get_target_food) and the 23-value state (get_state +
-// planning_features), from the arena's collision grid (as the Kotlin arena's Features.kt). One per thread.
+// Per-snake views of the board: the target food (get_target_food) and the 23-value state (get_state +
+// planning_features), from the arena's collision grid. One per thread.
 #pragma once
 
 #include <vector>
@@ -16,7 +16,7 @@ public:
     explicit Features(Arena& a);
 
     // Binds a snake: counts its cells. ate: it ate after the grid was built, so its last cell (the tail put back)
-    // is not in the grid, as in SNAKES.py where the grid is rebuilt after the move and before eating.
+    // is not in the grid: the grid is rebuilt after the move and before eating.
     void bind(Snake& snake, bool ate);
 
     // get_target_food: the nearest food (first in list order on ties); DQN snakes prefer foods no rival is nearer.

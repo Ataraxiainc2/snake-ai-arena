@@ -1,10 +1,10 @@
-// bench: a real game at full speed, timed (the Kotlin arena's Bench.kt). Default: 400 snakes on the phone's 390 x 180
+// bench: a real game at full speed, timed. Default: 400 snakes on the phone's 390 x 180
 // board, the bundle's tactics plus copies of the reference ports for the rest (or DQN snakes with --dqn N). It plays
 // --warmup turns and then times --ticks turns: the whole tick, the decide() phase and the engine around it.
 //
 // --digest N prints, every N turns, a CRC of the whole game state. A game depends only on its seed, its tactics and
-// the fuel per call, so the same command gives the same lines on every machine and in the Kotlin arena (with
-// --no-time-limit there: no call is cut off for time; here the same flag means unlimited fuel).
+// the fuel per call, so the same command gives the same lines on every machine (--no-time-limit means
+// unlimited fuel).
 #include <algorithm>
 #include <cinttypes>
 #include <cstdio>

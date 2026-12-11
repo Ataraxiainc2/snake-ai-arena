@@ -1,6 +1,6 @@
 // Perception::foodRivalDistance for every snake at once: per food, the nearest head (and its owner) and the nearest
 // head of anyone else, in Manhattan moves (the shorter way round while toroidal). One foods x snakes pass per turn
-// and board mode instead of one per snake (as the Kotlin arena's FoodRace.kt).
+// and board mode instead of one per snake.
 #pragma once
 
 #include <vector>

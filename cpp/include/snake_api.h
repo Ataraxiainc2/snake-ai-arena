@@ -2,7 +2,7 @@
 //
 // A tactic file includes only this header and defines one class derived from sapi::SnakeTactic. The checker
 // (tools/checker) enforces the safe subset and inserts the fuel counter; everything in sapi::detail is reserved for
-// the engine, the checker and the bundle runtime. Same names as the Kotlin arena's arena/api/Api.kt.
+// the engine, the checker and the bundle runtime.
 //
 // This header includes nothing, so the checker can parse a tactic for any target without a C++ library.
 #pragma once
@@ -81,7 +81,7 @@ template <> struct IsInt<unsigned long long> { static constexpr bool value = tru
 template <class T> struct IsSigned { static constexpr bool value = T(-1) < T(0); };
 template <class T> struct Bits { static constexpr int value = int(sizeof(T)) * 8; };
 
-// Integer / and % with Java's results: x / 0 faults (as Kotlin's ArithmeticException), MIN / -1 wraps.
+// Integer / and % with Java's results: x / 0 faults, MIN / -1 wraps.
 template <class A, class B> auto div(A a, B b) -> decltype(a / b) {
     using R = decltype(a / b);
     if constexpr (IsInt<R>::value) {
@@ -387,7 +387,7 @@ public:
     int starvationTurns = 0;
     float previousReward = 0;  // +15 ate, -15 died, +1 closer to the target food, -1.2 farther (-3 more in own body)
     bool diedLastStep = false;
-    View<float> stateVector16;  // the same 16 values as SNAKES.py's state_vector_16
+    View<float> stateVector16;  // a 16-value summary of the snake's state
 
     // Scratch for searches: one int per cell and a queue of width * height + 1, shared with the other snakes
     // deciding on this thread. newMark() returns a value no cell of marks holds yet.
@@ -405,7 +405,7 @@ public:
     // Fuel left in this call (the budget is the same on every phone and PC); negative never: at 0 the call ends.
     i64 fuelLeft() const { return detail::tls->fuel; }
 
-    // Kotlin's nanosLeft(), on a clock made of fuel so that it is the same on every machine: the call's time budget
+    // nanosLeft(), on a clock made of fuel so that it is the same on every machine: the call's time budget
     // in nanoseconds, less the fuel used so far at the rate the budget gives (budget / fuel per call; 4 ns per unit
     // with today's rules). It reaches 0 when the fuel runs out, so a loop that stops at nanosLeft() <= 0 never sees
     // it: the call is cut off first. Use it to scale a search to the budget (fewer snakes, more time per call).
@@ -457,7 +457,7 @@ inline double sqrt(double v) { return __builtin_sqrt(v); }
 inline float sqrt(float v) { return __builtin_sqrtf(v); }
 inline double floor(double v) { return __builtin_floor(v); }
 inline double ceil(double v) { return __builtin_ceil(v); }
-// floorMod as Kotlin's Math.floorMod: the result has the sign of m.
+// floorMod: the result has the sign of m.
 inline int floorMod(int v, int m) {
     int r = detail::mod(v, m);
     return (r != 0 && ((r < 0) != (m < 0))) ? r + m : r;

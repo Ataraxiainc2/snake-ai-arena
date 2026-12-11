@@ -1,4 +1,4 @@
-// A snake and the tactic it plays (as the Kotlin arena's Snake.kt).
+// A snake and the tactic it plays.
 #pragma once
 
 #include <algorithm>
@@ -29,7 +29,7 @@ enum class Kind { TACTIC, DQN, HUMAN };
 
 using Milestones = std::vector<std::pair<int, int64_t>>;  // score -> turns into the life, in the order reached
 
-// One life, as SNAKES.py's Snake.lives rows.
+// One life.
 struct Life {
     int64_t startTurn, endTurn;
     int score, length, foods;
