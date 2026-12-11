@@ -1,15 +1,11 @@
-// C++ translation of the published Kotlin tactic kotlin/tactics/Google-Gemini_4_Argon_Medium.kt, move for move.
 #include "snake_api.h"
-
 using namespace sapi;
-
 class Tactic : public SnakeTactic {
 public:
     int decide(const Perception& p) override {
         w = p.width;
         h = p.height;
-        int v = p.myScore;
-        t = p.toroidal && v < 199;
+        t = p.toroidal && !p.wallCollision;
         const Scratch& o = p.marks;
         g = p.newMark();
         const View<int>& b = p.myBody;
@@ -18,24 +14,25 @@ public:
         bs = p.newMark();
         ln = 0;
         int g0 = p.previousReward == 15.0f ? 1 : 0;
-        if (v > 98) {
+        if (p.selfCollision || p.selfCollisionWarning) {
             ln = b.size();
             for (int i = 0; i < ln; i++) {
                 p.newMark();
             }
         }
         if (p.newMark() < bs) return decide(p);
-        bool el = v > 298 || p.enemyCollision;
+        bool el = p.enemyCollision;
         if (el) {
             for (const Enemy& e : p.enemies) {
                 for (int c : e.body) {
                     o[c] = g;
                 }
                 int z = e.body[0];
+                bool far = ds(hd, z) > 1;
                 for (int d = 0; d < 4; d++) {
                     int x = nx(z, d);
                     o[x] = g;
-                    if (ds(hd, z) > 1) {
+                    if (far) {
                         for (int k = 0; k < 4; k++) {
                             o[nx(x, k)] = g;
                         }
@@ -80,33 +77,28 @@ public:
         }
         return bm;
     }
-
 private:
     int g = 0, w = 0, h = 0, hd = 0, bs = 0, ln = 0, gr = 0;
     bool t = true;
-
     int nx(int c, int d) const {
         int x = c % w + Move::DX[d];
         int y = c / w + Move::DY[d];
         if (t) return (y + h) % h * w + (x + w) % w;
         return (x >= 0 && x < w && y >= 0 && y < h) ? y * w + x : c;
     }
-
     int ds(int a, int c) const {
         int i = abs(a % w - c % w);
         int j = abs(a / w - c / w);
         return t ? min(i, w - i) + min(j, h - j) : i + j;
     }
-
     bool ok(const Perception& p, int c, int d) const {
         int m = p.marks[c];
         return m != g && (m <= bs || m > bs + ln || d >= ln + bs + 1 - m + gr);
     }
-
     int rm(const Perception& p, const View<int>& b, int c, int cp, int s) const {
         const Scratch& o = p.marks;
         const Scratch& q = p.queue;
-        for (int i = 0; i < ln; i++) {
+        for (int i = ln - 1; i >= 0; i--) {
             if (o[b[i]] != g) o[b[i]] = bs + 1 + i;
         }
         o[hd] = g;

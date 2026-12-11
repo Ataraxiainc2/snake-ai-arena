@@ -1,8 +1,5 @@
-// C++ translation of the published Kotlin tactic kotlin/tactics/OpenAI-GPT-5.6_Terra_High.kt, move for move.
 #include "snake_api.h"
-
 using namespace sapi;
-
 class Tactic : public SnakeTactic {
 public:
     int decide(const Perception& p) override {
@@ -12,14 +9,13 @@ public:
         g = p.newMark();
         const View<int>& b = p.myBody;
         hd = b[0];
-        int v = p.myScore;
         int tl = b[b.size() - 1];
         bs = p.newMark();
-        ln = v > 98 ? b.size() : 0;
+        ln = p.selfCollision || p.selfCollisionWarning ? b.size() : 0;
         for (int i = 0; i < ln; i++) {
             p.newMark();
         }
-        bool el = v > 298 || p.enemyCollision;
+        bool el = p.enemyCollision;
         const Scratch& o = p.marks;
         if (el) {
             for (const Enemy& x : p.enemies) {
@@ -48,7 +44,7 @@ public:
         bool hu = tw > 800;
         bool sv = tw > p.starvationTurns - 150;
         int cp = sv ? 1 : (hu ? b.size() / 2 + 2 : b.size() * 2 + 180 + (el ? 60 : 0));
-        bool wl = v > 198;
+        bool wl = p.wallCollision;
         int md = p.myDirection;
         int be = p.validMoves[0];
         int k0 = -1, k1 = 0, k2 = 0, k3 = 0, k4 = 0, k5 = 2;
@@ -82,56 +78,51 @@ public:
         }
         return be;
     }
-
 private:
     int w = 0, h = 0, hd = 0, g = 0, bs = 0, ln = 0, gr = 0;
     bool t = true;
-
-    int nx(int c, int d) const {
-        int x = c % w + Move::DX[d];
-        int y = c / w + Move::DY[d];
-        if (t) return (y + h) % h * w + (x + w) % w;
-        return (x >= 0 && x < w && y >= 0 && y < h) ? y * w + x : hd;
+int nx(int c, int d) const {
+    int x = c % w + Move::DX[d];
+    int y = c / w + Move::DY[d];
+    if (t) return (y + h) % h * w + (x + w) % w;
+    return (x >= 0 && x < w && y >= 0 && y < h) ? y * w + x : hd;
+}
+int ds(int a, int c) const {
+    int x = abs(a % w - c % w);
+    int y = abs(a / w - c / w);
+    return t ? min(x, w - x) + min(y, h - y) : x + y;
+}
+bool ok(int c, int d, const Scratch& o) const {
+    int m = o[c];
+    return m != g && (m <= bs || m > bs + ln || d >= ln + bs + 1 - m + gr);
+}
+int rm(const Perception& p, const View<int>& b, int c, int cp, int s) const {
+    const Scratch& o = p.marks;
+    for (int i = 0; i < ln; i++) {
+        if (o[b[i]] != g) o[b[i]] = bs + 1 + i;
     }
-
-    int ds(int a, int c) const {
-        int x = abs(a % w - c % w);
-        int y = abs(a / w - c / w);
-        return t ? min(x, w - x) + min(y, h - y) : x + y;
-    }
-
-    bool ok(int c, int d, const Scratch& o) const {
-        int m = o[c];
-        return m != g && (m <= bs || m > bs + ln || d >= ln + bs + 1 - m + gr);
-    }
-
-    int rm(const Perception& p, const View<int>& b, int c, int cp, int s) const {
-        const Scratch& o = p.marks;
-        for (int i = 0; i < ln; i++) {
-            if (o[b[i]] != g) o[b[i]] = bs + 1 + i;
+    o[hd] = g;
+    if (!ok(c, 1, o)) return 0;
+    o[c] = s;
+    const Scratch& q = p.queue;
+    q[0] = c;
+    int n = 1, k = 0, d = 1, e = 1;
+    while (k < n) {
+        if (k == e) {
+            d++;
+            e = n;
         }
-        o[hd] = g;
-        if (!ok(c, 1, o)) return 0;
-        o[c] = s;
-        const Scratch& q = p.queue;
-        q[0] = c;
-        int n = 1, k = 0, d = 1, e = 1;
-        while (k < n) {
-            if (k == e) {
-                d++;
-                e = n;
-            }
-            int a = q[k++];
-            if ((k & 127) == 0 && p.nanosLeft() <= 0) return n;
-            for (int m = 0; m < 4; m++) {
-                int z = nx(a, m);
-                if (o[z] != s && ok(z, d + 1, o)) {
-                    o[z] = s;
-                    q[n++] = z;
-                    if (n > cp) return cp;
-                }
+        int a = q[k++];
+        if ((k & 127) == 0 && p.nanosLeft() <= 0) return n;
+        for (int m = 0; m < 4; m++) {
+            int z = nx(a, m);
+            if (o[z] != s && ok(z, d + 1, o)) {
+                o[z] = s;
+                q[n++] = z;
+                if (n > cp) return cp;
             }
         }
-        return n;
     }
+    return n;
+}
 };

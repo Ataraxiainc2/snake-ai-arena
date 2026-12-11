@@ -1,7 +1,5 @@
 #include "snake_api.h"
-
 using namespace sapi;
-
 class Tactic : public SnakeTactic {
 public:
     int decide(const Perception& p) override {
@@ -76,29 +74,24 @@ public:
         }
         return best;
     }
-
 private:
     int w = 0, h = 0, g = 0, hd = 0, bs = 0, ln = 0, gr = 0;
     bool t = true;
-
     int nx(int c, int d) const {
         int x = c % w + Move::DX[d];
         int y = c / w + Move::DY[d];
         if (t) return (y + h) % h * w + (x + w) % w;
         return (x >= 0 && x < w && y >= 0 && y < h) ? y * w + x : hd;
     }
-
     int ds(int a, int c) const {
         int i = abs(a % w - c % w);
         int j = abs(a / w - c / w);
         return t ? min(i, w - i) + min(j, h - j) : i + j;
     }
-
     bool ok(const Perception& p, int c, int d) const {
         int m = p.marks[c];
         return m != g && (m <= bs || m > bs + ln || d >= ln + bs + 1 - m + gr);
     }
-
     int room(const Perception& p, const View<int>& b, int c, int cap, int sg) const {
         const Scratch& mk = p.marks;
         const Scratch& q = p.queue;

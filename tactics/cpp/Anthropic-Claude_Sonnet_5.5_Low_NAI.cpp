@@ -1,8 +1,5 @@
-// C++ translation of the published Kotlin tactic kotlin/tactics/Anthropic-Claude_Sonnet_5.5.kt, move for move.
 #include "snake_api.h"
-
 using namespace sapi;
-
 class Tactic : public SnakeTactic {
 public:
     int decide(const Perception& p) override {
@@ -13,19 +10,18 @@ public:
         g = p.newMark();
         const View<int>& b = p.myBody;
         hd = b[0];
-        int v = p.myScore;
         int tl = b[b.size() - 1];
         bs = p.newMark();
         ln = 0;
         int g0 = p.previousReward == 15.0f ? 1 : 0;
-        if (v > 98) {
+        if (p.selfCollision || p.selfCollisionWarning) {
             ln = b.size();
             for (int i = 0; i < ln; i++) {
                 p.newMark();
             }
         }
         if (p.newMark() < bs) return decide(p);
-        bool el = v > 298 || p.enemyCollision;
+        bool el = p.enemyCollision;
         if (el) {
             for (const Enemy& e : p.enemies) {
                 for (int c : e.body) {
@@ -86,29 +82,24 @@ public:
         }
         return be;
     }
-
 private:
     int g = 0, w = 0, h = 0, hd = 0, bs = 0, ln = 0, gr = 0;
     bool t = true;
-
     int nx(int c, int k) const {
         int x = c % w + Move::DX[k];
         int y = c / w + Move::DY[k];
         if (t) return (y + h) % h * w + (x + w) % w;
         return (x >= 0 && x < w && y >= 0 && y < h) ? y * w + x : -1;
     }
-
     int ds(int a, int c) const {
         int i = abs(a % w - c % w);
         int j = abs(a / w - c / w);
         return t ? min(i, w - i) + min(j, h - j) : i + j;
     }
-
     bool ok(const Perception& p, int c, int d) const {
         int m = p.marks[c];
         return m != g && (m <= bs || m > bs + ln || d >= ln + bs + 1 - m + gr);
     }
-
     int rm(const Perception& p, const View<int>& b, int c, int cp, int s) const {
         const Scratch& o = p.marks;
         const Scratch& q = p.queue;

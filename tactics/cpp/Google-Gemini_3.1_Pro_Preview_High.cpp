@@ -1,8 +1,5 @@
-// C++ translation of the published Kotlin tactic kotlin/tactics/Google-Gemini_3.1_Pro_Preview.kt, move for move.
 #include "snake_api.h"
-
 using namespace sapi;
-
 class Tactic : public SnakeTactic {
 public:
     int decide(const Perception& p) override {
@@ -14,12 +11,11 @@ public:
         g = p.newMark();
         const View<int>& b = p.myBody;
         hd = b[0];
-        int v = p.myScore;
         int tl = b[b.size() - 1];
         bs = p.newMark();
         ln = 0;
         int g0 = p.previousReward == 15.0f ? 1 : 0;
-        if (v > 98 || p.selfCollision || p.selfCollisionWarning) {
+        if (p.selfCollision || p.selfCollisionWarning) {
             ln = b.size();
             for (int i = 0; i < b.size(); i++) {
                 o[b[i]] = bs + 1 + i;
@@ -27,7 +23,7 @@ public:
             }
         }
         if (p.newMark() < bs) return decide(p);
-        bool el = v > 298 || p.enemyCollision;
+        bool el = p.enemyCollision;
         if (el) {
             for (const Enemy& e : p.enemies) {
                 const View<int>& eb = e.body;
@@ -57,7 +53,7 @@ public:
                 tg = f;
             }
         }
-        bool wl = v >= 200 && v <= 299;
+        bool wl = p.wallCollision && !el;
         int cp = wl ? ln * 2 + 180 : ln * 3 / 2 + (el ? 150 : 120);
         int be = p.validMoves[0];
         int k0 = -1, k1 = 0, k2 = -999999, k3 = -999999, k4 = -999999, k5 = 2;
@@ -94,31 +90,26 @@ public:
         }
         return be;
     }
-
 private:
     int g = 0, w = 0, h = 0, hd = 0, bs = 0, ln = 0, gr = 0;
     bool t = true;
-
     int nx(int c, int d) const {
         int x = c % w + Move::DX[d];
         int y = c / w + Move::DY[d];
         if (t) return (y + h) % h * w + (x + w) % w;
         return (x >= 0 && x < w && y >= 0 && y < h) ? y * w + x : -1;
     }
-
     int ds(int a, int c) const {
         if (a < 0 || c < 0) return 99999;
         int i = abs(a % w - c % w);
         int j = abs(a / w - c / w);
         return t ? min(i, w - i) + min(j, h - j) : i + j;
     }
-
     bool ok(const Perception& p, int c, int d) const {
         if (c < 0) return false;
         int m = p.marks[c];
         return m != g && (m <= bs || m > bs + ln || d >= ln + bs + 1 - m + gr);
     }
-
     int rm(const Perception& p, const View<int>& b, int c, int cp, int s) const {
         const Scratch& o = p.marks;
         const Scratch& q = p.queue;

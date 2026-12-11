@@ -459,7 +459,8 @@ class Walker:
             if prob or "&" in t:
                 self.bad(n, f"casts to {prob or 'references'} not allowed")
 
-        # integer division, remainder and shifts with defined results
+        # integer division, remainder and shifts with defined results; the wrappers start with a space so that
+        # `c?a:b/2` does not become `:::sapi`
         if kind in ("BinaryOperator", "CompoundAssignOperator") and n.get("opcode") in DIV_OPS and len(inner) == 2:
             lhs, rhs = inner
             l0, l1, r0, r1 = _begin(lhs), _end(lhs), _begin(rhs), _end(rhs)
@@ -470,7 +471,7 @@ class Walker:
                 if op is None:
                     self.bad(n, "cannot place an operator")
                 else:
-                    self.prefix(l0, depth, f"::sapi::detail::{DIV_OPS[n['opcode']]}(")
+                    self.prefix(l0, depth, f" ::sapi::detail::{DIV_OPS[n['opcode']]}(")
                     self.replace(op, len(n["opcode"]), ",")
                     self.suffix(r1, depth, ")")
 
@@ -484,7 +485,7 @@ class Walker:
             elif target == "bool":
                 pass
             else:
-                self.prefix(s0, depth, f"::sapi::detail::f2i<{target}>(")
+                self.prefix(s0, depth, f" ::sapi::detail::f2i<{target}>(")
                 self.suffix(s1, depth, ")")
 
         if kind in FUNCTIONS and implicit:

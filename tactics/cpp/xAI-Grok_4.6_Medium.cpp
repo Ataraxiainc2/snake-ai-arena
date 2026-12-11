@@ -1,135 +1,220 @@
-// C++ translation of the published Kotlin tactic kotlin/tactics/xAI-Grok_4.6_Medium.kt, move for move.
-// The Kotlin file's local functions are members here, and the locals they read are fields.
 #include "snake_api.h"
-
 using namespace sapi;
-
 class Tactic : public SnakeTactic {
 public:
     int decide(const Perception& p) override {
+        i64 f0 = p.fuelLeft();
         w = p.width;
         h = p.height;
-        t = p.toroidal;
-        const Scratch& mk = p.marks;
-        g = p.newMark();
+        nc = w * h;
+        tor = p.toroidal && !p.wallCollision;
+        sd = p.selfCollision || p.selfCollisionWarning;
+        el = p.enemyCollision;
         const View<int>& b = p.myBody;
         hd = b[0];
-        int v = p.myScore;
-        int tl = b[b.size() - 1];
+        ln = b.size();
+        tl = b[ln - 1];
+        nf = p.foods.size();
+        g0 = p.previousReward > 5.0f ? 1 : 0;
+        g = p.newMark();
         bs = p.newMark();
-        ln = 0;
-        gr = 0;
-        int g0 = p.previousReward == 15.0f ? 1 : 0;
-        if (v > 98) {
-            ln = b.size();
-            for (int i = 0; i < b.size(); i++) {
-                mk[b[i]] = bs + 1 + i;
-                p.newMark();
-            }
+        for (int i = 0; i < ln; i++) {
+            p.newMark();
+            p.marks[b[i]] = bs + 1 + i;
         }
-        if (p.newMark() < bs) return decide(p);
-        bool el = v > 298 || p.enemyCollision;
+        fb = p.newMark();
+        for (int j = 0; j < nf; j++) {
+            p.newMark();
+        }
+        sb = p.newMark();
+        for (int k = 0; k < 8; k++) {
+            p.newMark();
+        }
+        sk = 0;
         if (el) {
             for (const Enemy& e : p.enemies) {
-                for (int c : e.body) {
-                    mk[c] = g;
-                }
-                for (int d = 0; d < 4; d++) {
-                    mk[nx(e.body[0], d)] = g;
+                for (int k = 0; k < 4; k++) {
+                    int x = nx(e.body[0], k);
+                    if (x >= 0) {
+                        p.marks[x] = g;
+                    }
                 }
             }
         }
-        mk[hd] = g;
-        int tg = tl;
-        int bk = INT_MAX_VALUE;
-        for (int i = 0; i < p.foods.size(); i++) {
-            int f = p.foods[i];
-            int d = ds(hd, f);
-            int e = p.foodRivalDistance(i);
-            int k = d + (el && e < 8 ? 800000 : (e < d ? 8 + 2 * (d - e) : (e == d ? 2 : 0)));
-            if (k < bk) {
-                bk = k;
-                tg = f;
+        p.marks[hd] = g;
+        for (int j = 0; j < nf; j++) {
+            int f = p.foods[j];
+            int m = p.marks[f];
+            if (m != g && (m <= bs || m > bs + ln)) {
+                p.marks[f] = fb + j;
             }
         }
-        int cap = b.size() * 3 / 2 + 120;
-        int tw = p.turnsWithoutFood;
-        bool hu = tw > 800;
-        bool sv = tw > p.starvationTurns - 150;
-        int md = p.myDirection;
-        int best = p.validMoves[0];
-        int k0 = -1, k1 = 0, k2 = 0, k3 = 0, k4 = 2;
+        hu = p.turnsWithoutFood > 800;
+        sv = p.turnsWithoutFood > p.starvationTurns - 150;
+        need = sv ? 1 : (hu ? max(4, ln) : ln * 2 + 24 + (el ? 40 : 0));
+        mv = 0;
+        fr = 0;
         for (int m : p.validMoves) {
-            if (k0 >= 0 && p.nanosLeft() <= 0) break;
+            mv = mv | (1 << m);
             int c = nx(hd, m);
-            bool f = p.foods.contains(c);
-            gr = g0 + (f ? 1 : 0);
-            int r = room(p, b, c, cap, p.newMark());
-            int a0 = hu ? (sv ? (r > 0 ? 1 : 0) : (2 * r >= ln ? 1 : 0)) : r;
-            int a1 = (hu || !f) ? 0 : 1;
-            int a2 = -ds(c, tg);
-            int a3 = hu ? 0 : -ds(c, tl);
-            int a4 = m == md ? 0 : 1;
-            if (a0 > k0 || (a0 == k0 && (a1 > k1 || (a1 == k1 && (a2 > k2 || (a2 == k2 && (a3 > k3 || (a3 == k3 && a4 < k4)))))))) {
-                best = m;
-                k0 = a0;
-                k1 = a1;
-                k2 = a2;
-                k3 = a3;
-                k4 = a4;
+            if (c >= 0 && bite(p, c)) {
+                fr = fr | (1 << m);
             }
         }
-        return best;
+        bestKey = INT_MAX_VALUE;
+        tgtMove = -1;
+        tgtCell = tl;
+        walk(p, mv, 900, true, f0 - f0 / 5);
+        if (tgtMove >= 0 && walk(p, 1 << tgtMove, need, false, f0 - f0 * 2 / 5) >= need) {
+            return tgtMove;
+        }
+        int best = -1;
+        int bestV = INT_MIN_VALUE;
+        int nm = p.validMoves.size();
+        i64 share = nm > 0 ? (p.fuelLeft() - 400) / nm : 0;
+        for (int m : p.validMoves) {
+            int room = walk(p, 1 << m, need, false, p.fuelLeft() - share);
+            int c = nx(hd, m);
+            if (c < 0 || room <= 0) {
+                continue;
+            }
+            int ed = 0;
+            if (!tor) {
+                int x = c % w;
+                int y = c / w;
+                ed = min(min(x, w - 1 - x), min(y, h - 1 - y));
+            }
+            int v = room * 2048 + (bite(p, c) ? 600 : 0) - dist(c, tgtCell) * 2 - (hu ? 0 : dist(c, tl)) + min(ed, 8) - (m == p.myDirection ? 0 : 1);
+            if (v > bestV) {
+                bestV = v;
+                best = m;
+            }
+        }
+        if (best >= 0) {
+            return best;
+        }
+        for (int m : p.validMoves) {
+            int c = nx(hd, m);
+            if (c >= 0 && (p.bodies[c] == 0 || (c == tl && g0 == 0 && !bite(p, c)))) {
+                return m;
+            }
+        }
+        return p.validMoves[0];
     }
-
 private:
-    int w = 0, h = 0, g = 0, hd = 0, bs = 0, ln = 0, gr = 0;
-    bool t = true;
-
-    int nx(int c, int d) const {
-        int x = c % w + Move::DX[d];
-        int y = c / w + Move::DY[d];
-        if (t) return (y + h) % h * w + (x + w) % w;
-        return (x >= 0 && x < w && y >= 0 && y < h) ? y * w + x : hd;
+    int w = 0, h = 0, nc = 0, hd = 0, ln = 0, tl = 0, nf = 0;
+    int g = 0, bs = 0, fb = 0, sb = 0, sk = 0, g0 = 0, need = 0, mv = 0, fr = 0;
+    int bestKey = 0, tgtMove = -1, tgtCell = 0;
+    bool tor = true, sd = false, el = false, hu = false, sv = false;
+    int nx(int c, int k) const {
+        int u = c % w + Move::DX[k];
+        int v = c / w + Move::DY[k];
+        if (tor) {
+            return (v + h) % h * w + (u + w) % w;
+        }
+        return (u >= 0 && u < w && v >= 0 && v < h) ? v * w + u : -1;
     }
-
-    int ds(int a, int c) const {
+    int dist(int a, int c) const {
         int i = abs(a % w - c % w);
         int j = abs(a / w - c / w);
-        return t ? min(i, w - i) + min(j, h - j) : i + j;
+        return tor ? min(i, w - i) + min(j, h - j) : i + j;
     }
-
-    bool ok(const Perception& p, int c, int d) const {
-        int m = p.marks[c];
-        return m != g && (m <= bs || m > bs + ln || d >= ln + bs + 1 - m + gr);
-    }
-
-    int room(const Perception& p, const View<int>& b, int c, int cap, int sg) const {
-        const Scratch& mk = p.marks;
-        const Scratch& q = p.queue;
-        for (int i = 0; i < ln; i++) {
-            if (mk[b[i]] != g) mk[b[i]] = bs + 1 + i;
+    int fare(int s, int r) const {
+        if (hu) {
+            return s;
         }
-        mk[hd] = g;
-        if (!ok(p, c, 1)) return 0;
-        mk[c] = sg;
-        q[0] = c;
-        int n = 1, k = 0, d = 1, e = 1;
-        while (k < n) {
+        if (r > s) {
+            return s;
+        }
+        if (r == s) {
+            return s + 2;
+        }
+        return s + 8 + 2 * (s - r);
+    }
+    bool bite(const Perception& p, int c) const {
+        for (int i = 0; i < p.foods.size(); i++) {
+            if (p.foods[i] == c) {
+                return true;
+            }
+        }
+        return false;
+    }
+    int walk(const Perception& p, int moves, int cap, bool price, i64 lim) {
+        const View<int>& b = p.myBody;
+        for (int i = 0; i < ln; i++) {
+            if (p.marks[b[i]] != g) {
+                p.marks[b[i]] = bs + 1 + i;
+            }
+        }
+        if (price) {
+            for (int j = 0; j < nf; j++) {
+                int f = p.foods[j];
+                int m = p.marks[f];
+                if (m != g && (m <= bs || m > bs + ln)) {
+                    p.marks[f] = fb + j;
+                }
+            }
+        }
+        int vis = sb + sk;
+        sk++;
+        p.queue[0] = 4 * nc + hd;
+        int n = 1;
+        int k = 0;
+        int e = 1;
+        int d = 0;
+        while (k < n && n - 1 < cap && d < (price ? bestKey : INT_MAX_VALUE) && p.fuelLeft() > lim) {
             if (k == e) {
                 d++;
                 e = n;
             }
-            int a = q[k++];
-            for (int m = 0; m < 4; m++) {
-                int z = nx(a, m);
-                if (mk[z] != sg && ok(p, z, d + 1)) {
-                    mk[z] = sg;
-                    q[n++] = z;
-                    if (n > cap) return cap;
+            int ent = p.queue[k++];
+            int a = ent % nc;
+            int tg = ent / nc;
+            int mg = g0 + ((fr >> tg) & 1);
+            int ax = a % w;
+            int ay = a / w;
+            for (int j = 0; j < 4; j++) {
+                if (d == 0 && ((moves >> j) & 1) == 0) {
+                    continue;
                 }
+                int u = ax + Move::DX[j];
+                int v = ay + Move::DY[j];
+                if (tor) {
+                    u = (u + w) % w;
+                    v = (v + h) % h;
+                } else if (u < 0 || u >= w || v < 0 || v >= h) {
+                    continue;
+                }
+                int x = v * w + u;
+                int m = p.marks[x];
+                if (m == vis || m == g) {
+                    continue;
+                }
+                if (m > bs && m <= bs + ln) {
+                    if (sd && d + 1 < ln - (m - bs - 1) + mg) {
+                        continue;
+                    }
+                } else if (el && p.bodies[x] > 0) {
+                    continue;
+                }
+                int t = d == 0 ? j : tg;
+                int f = m - fb;
+                if (price && f >= 0 && f < nf) {
+                    int c = fare(d + 1, p.foodRivalDistance(f));
+                    if (c < bestKey) {
+                        bestKey = c;
+                        tgtCell = x;
+                        tgtMove = t;
+                    }
+                    if (d == 0) {
+                        p.queue[n++] = t * nc + x;
+                    }
+                    continue;
+                }
+                p.marks[x] = vis;
+                p.queue[n++] = t * nc + x;
             }
         }
-        return n;
+        return n - 1;
     }
 };

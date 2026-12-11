@@ -10,6 +10,7 @@ CODE
    };
  - One file, C++20 in a safe subset. One instance per snake per game; its fields may keep state.
  - The only line before the code is #include "snake_api.h". No std::, no other library, no macros, no strings.
+ - No comments: they count in your length and play no part. Answer with the code only.
  - Refused: pointers, C arrays, new/delete, unions, references returned from functions, templates, exceptions,
    goto, static locals, non-constexpr globals, destructors, long/char/wchar_t/long double. Every loop body in { }.
  - Your own memory: fields of numbers, bools, plain structs and Vec<T> (growable, bounds-checked).

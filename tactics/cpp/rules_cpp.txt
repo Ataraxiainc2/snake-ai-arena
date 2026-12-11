@@ -53,7 +53,8 @@ on the organizer's PC and on phones, and the game is identical everywhere. The h
    the snakes deciding after you on the same thread: start each search with a new mark.
 
 4. THE SAFE SUBSET (a checker reads the file; one break and the file does not play)
- - The only preprocessor line is #include "snake_api.h". No macros, no string literals, ASCII only outside comments.
+ - The only preprocessor line is #include "snake_api.h". No macros, no string literals, ASCII only.
+ - No comments: they count in your length, play no part and have broken files when pasted. Code only.
  - Refused: pointers, C arrays, new/delete, references returned from functions, unions, bit-fields, function
    pointers; std:: and any other library; names starting with _; extern, asm, goto, exceptions, thread_local,
    volatile, mutable, static locals, mutable globals (constexpr globals are fine), templates, concepts, auto
@@ -77,7 +78,8 @@ on the organizer's PC and on phones, and the game is identical everywhere. The h
    random valid move (counted as invalid). The game goes on.
  - Fuel, not wall time, decides, so a phone and a PC play the same game. Timeouts and errors are counted in the
    telemetry next to your name.
- - Code size: rank = best score x (1 - 0.05 x log2(your chars / the shortest file's chars)).
+ - Code size: rank = best score x (1 - 0.05 x log2(your chars / the shortest file's chars)); every
+   character counts, spaces included.
 
 6. HOW A FILE IS CHECKED (by the organizer: sbr check ../tactics/cpp/<your file>.cpp, from cpp/)
  - The checker parses the file with clang and refuses anything outside section 4, then inserts the fuel counter.
