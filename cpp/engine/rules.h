@@ -16,12 +16,19 @@ constexpr int NEVER = 1 << 30;        // a score no snake reaches: a rule that n
 constexpr int SELF_WARNING_TURNS = 600;
 constexpr int STARVATION_TURNS = 1500;
 constexpr int FLOOD_CAP = 80;
-constexpr int FLOOD_CAP_DQN = 400;
-constexpr int STATE_SIZE = 23;
+constexpr int FLOOD_CAP_DQN = 2500;
+// The state: 23 values (target, danger, direction, rules, room, length, hunger), then a 7x7 view around the head.
+constexpr int BASE_STATE = 23;
+constexpr int VIEW_RADIUS = 3;
+constexpr int VIEW = 2 * VIEW_RADIUS + 1;
+constexpr int STATE_SIZE = BASE_STATE + VIEW * VIEW;
 constexpr int EXTRA_FOOD_ON_DEATH = 25;
 constexpr double CODE_SIZE_PENALTY = 0.05;
 constexpr double REWARD_EAT = 15.0;
 constexpr double REWARD_DIE = -15.0;
+// What a death costs the learners on top of REWARD_DIE: more the longer the snake was, up to this much.
+constexpr double DEATH_COST_PER_POINT = 0.1;
+constexpr double DEATH_COST_MAX = 85.0;
 
 constexpr const char* NAMES[4] = {"UP", "DOWN", "LEFT", "RIGHT"};
 constexpr int DX[4] = {0, 0, -1, 1};

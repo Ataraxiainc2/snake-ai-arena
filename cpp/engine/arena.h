@@ -112,6 +112,7 @@ public:
 
     bool fell(const Snake& s) const { return fallen_[size_t(s.id)]; }
     bool rivalsKill(int score) const { return score >= cfg.rivalsKillAt; }
+    bool foodAt(int cell) const { return foodOnCell_[size_t(cell)] > 0; }
     std::vector<Snake*> episodeStandings() const;
     void steer(int player, int move) {
         if (player >= 0 && player < Rules::MAX_HUMANS) humanDirs_[player].store(move);

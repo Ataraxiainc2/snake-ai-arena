@@ -40,8 +40,8 @@ digest turn 3400 crc 3ddae92d best 301
 digest turn 3500 crc cf6130be best 306
 
 bench --no-files --no-time-limit --seed 7 --digest 100 --snakes 100 --cells 120x80 --dqn 40 --warmup 1500
-digest turn 1600 crc 57513c24 best 168
-digest turn 1700 crc d742e242 best 177
-digest turn 1800 crc 8f1f3749 best 188
-digest turn 1900 crc 24bfc0d7 best 194
-digest turn 2000 crc 52801f48 best 209
+digest turn 1600 crc f2847588 best 164
+digest turn 1700 crc 12addd0f best 173
+digest turn 1800 crc 6168fc4b best 186
+digest turn 1900 crc 39f1214a best 195
+digest turn 2000 crc 6cc2755f best 203

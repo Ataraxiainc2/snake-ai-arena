@@ -55,6 +55,13 @@ relinked only when an object changed, and an unchanged .gdr is not rewritten (th
 - Budget: a hidden arena measures the device's fuel per ms; per call = fuel/ms x turn ms x 0.6 x heat x battery /
   tactic snakes, within [rule/4, rule x 32], refreshed each episode and every 30 s. `locked_budget` plays the rules'.
 - Save states (ABI 4): setup and match (arena, DQN, clocks); not the replay buffer or the tactics' own memory.
+- Learners (`engine/brain.*`, since 2026-12-11): one Double DQN, 72 inputs (the 23 values plus a 7x7 view around
+  the head) -> 64 -> 64 -> 4, gamma 0.97, 64 samples a turn from a 100,000-step buffer (int16), trained in 8 fixed
+  parts on the worker threads. The shield's room search follows the tail (own cells open as it moves on) up to 2,500
+  cells. A death costs the learners 0.1 per point more, up to 85 (tactics still see -15). The next move's value counts
+  only moves the snake can take (bootstrapping from never-taken moves ran away once with gamma 0.97: loss 1,430), and
+  targets are clamped to the range the rewards allow. `q_tables.bin` is SNK3
+  (inputs after the magic); an SNK2 file or save state (23 inputs) loads with the view's weights at zero.
 - Telemetry (`files/saves/issaarcade_snake/telemetry.json`): ranking, per tactic max, deaths by cause and score phase,
   fuel, timeouts, errors, over_budget; `integrity` lists problems.
 
@@ -73,5 +80,3 @@ relinked only when an object changed, and an unchanged .gdr is not rewritten (th
 - The snakes' heads are not interpolated between turns in the zoomed view.
 - No tactic random generator; an entry that wants one needs a `sapi` generator seeded per snake by the engine.
 - With many threads a call's wall time is 1.5-2x its single-thread time (cache sharing); fuel does not see it.
-- `match.cpp` still reads `q_tables_kotlin.bin` when `q_tables.bin` is missing (learning carried over from the old
-  Kotlin game); harmless, remove with the next game change.

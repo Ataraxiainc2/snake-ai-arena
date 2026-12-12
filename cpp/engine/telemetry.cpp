@@ -141,14 +141,16 @@ bool write(const std::string& file, const Arena& a, const Brain* brain, const Fi
     for (auto& s : a.snakes)
         if (s->kind == Kind::DQN) dqn.push_back(s.get());
     std::vector<std::string> dqnDeaths;
-    int bestMax = -1;
+    int bestMax = -1, bestGame = -1;
     for (auto* s : dqn) {
         bestMax = std::max(bestMax, s->bestScore());
+        bestGame = std::max(bestGame, s->gameBest);
         for (auto& l : s->lives)
             if (l.cause != "episode_reset") dqnDeaths.push_back(l.cause);
     }
     Fields d{{"snakes", num(int64_t(dqn.size()))},
              {"best_max", dqn.empty() ? "null" : num(bestMax)},
+             {"best_game", dqn.empty() ? "null" : num(bestGame)},
              {"deaths", counts(dqnDeaths)},
              {"epsilon", dqn.empty() ? "null" : json(round(dqn[0]->epsilon, 3))},
              {"replay_buffer", brain ? num(brain->size) : "null"},

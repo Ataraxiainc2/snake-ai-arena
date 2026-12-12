@@ -31,7 +31,6 @@ constexpr int64_t KEEP_TURNS = 30;      // how often the game thread keeps a cop
 constexpr uint32_t FOOD = 0xFFFFFF, ALERT = 0xFF3232;
 constexpr const char* COMEBACK_NAMES[] = {"always", "never", "auto"};  // Settings::Comeback in the telemetry
 constexpr const char* QTABLES = "q_tables.bin";
-constexpr const char* KOTLIN_QTABLES = "q_tables_kotlin.bin";  // what the Kotlin game saved: learning carries over
 
 int64_t steadyNs() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
@@ -102,7 +101,6 @@ bool Match::prepare() {
     // learning file (a tactic's weighed by its code, as its ranking is). Ties, and every name on a phone with no
     // history, go in a different order each match, so a small match is not always the same alphabetical few.
     std::string q = saveDir_ + "/" + QTABLES;
-    if (!fs::exists(q) && fs::exists(saveDir_ + "/" + KOTLIN_QTABLES)) q = saveDir_ + "/" + KOTLIN_QTABLES;
     const auto bests = sbr::Brain::bests(q);
     auto bestOf = [&bests](const std::string& name) {
         const char* old = sbr::Names::before(name);  // a renamed entry's record may still be under its old name

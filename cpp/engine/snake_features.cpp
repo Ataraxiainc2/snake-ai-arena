@@ -1,6 +1,7 @@
 #include "snake_features.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstdint>
 
 #include "arena.h"
@@ -9,7 +10,7 @@ namespace sbr {
 
 Features::Features(Arena& a)
     : marks(size_t(a.cells)), queue(size_t(a.cells + 1)), a_(a), ownStamp_(size_t(a.cells)), ownCnt_(size_t(a.cells)),
-      seen_(size_t(a.cells)), stack_(size_t(a.cells + 8)), foodVisits_(a.foodIndex), headVisits_(a.headIndex) {}
+      ownIdx_(size_t(a.cells)), seen_(size_t(a.cells)), stack_(size_t(a.cells + 8)), foodVisits_(a.foodIndex), headVisits_(a.headIndex) {}
 
 void Features::bind(Snake& snake, bool ate) {
     s_ = &snake;
@@ -24,10 +25,12 @@ void Features::bind(Snake& snake, bool ate) {
         if (ownStamp_[size_t(c)] != stamp_) {
             ownStamp_[size_t(c)] = stamp_;
             ownCnt_[size_t(c)] = 0;
+            ownIdx_[size_t(c)] = i;  // the segment nearest the head: the last to leave the cell
         }
         ownCnt_[size_t(c)]++;
     }
     head_ = b.head();
+    len_ = b.size();
     grownTail_ = ate ? b.tail() : NONE;
 }
 
@@ -121,6 +124,36 @@ void Features::state(float* out, bool full) {
     out[20] = float(std::min(1.0, s.body.size() / 300.0));
     out[21] = a_.rivalsKill(s.score) ? 1.f : 0.f;
     out[22] = float(std::min(1.0, double(s.turnsWithoutFood) / Rules::STARVATION_TURNS));
+    // The view: each cell around the head, rows top down: 1 what kills there when reached (a wall, a rival's body,
+    // the own body still there by then; 0.5 the own body before it kills), -1 a food, 0 free.
+    float* v = out + Rules::BASE_STATE;
+    bool walls = s.score >= Rules::WALL_COLLISION;
+    float self = s.selfOn ? 1.f : (s.warning || s.score >= 60 ? 0.5f : 0.f);
+    bool rivals = a_.rivalsKill(s.score);
+    constexpr int R = Rules::VIEW_RADIUS;
+    int i = 0;
+    for (int dy = -R; dy <= R; dy++) {
+        for (int dx = -R; dx <= R; dx++, i++) {
+            int x = s.hx + dx, y = s.hy + dy;
+            if (x < 0 || x >= w || y < 0 || y >= h) {
+                if (walls) {
+                    v[i] = 1.f;
+                    continue;
+                }
+                x = floorMod(x, w);
+                y = floorMod(y, h);
+            }
+            int c = y * w + x;
+            float val = 0.f;
+            if (a_.distinct[size_t(c)] > 0) {
+                if (rivals && othersInGrid(c)) val = 1.f;
+                else if (self > 0.f && (dx || dy) && meInGrid(c) && std::abs(dx) + std::abs(dy) < leavesIn(c))
+                    val = self;
+            }
+            if (val == 0.f && a_.foodAt(c)) val = -1.f;
+            v[i] = val;
+        }
+    }
 }
 
 double Features::danger(int x0, int y0) const {
@@ -140,19 +173,21 @@ double Features::danger(int x0, int y0) const {
     return 0.0;
 }
 
-bool Features::blocked(int c, bool avoidSelf, bool avoidEnemy, int tail) const {
+// Whether c stops a walk that reaches it in steps moves: a rival's body, or the own body still there by then.
+bool Features::blocked(int c, int steps, bool avoidSelf, bool avoidEnemy) const {
     if (a_.distinct[size_t(c)] == 0) return false;
-    if (avoidSelf && c != tail && meInGrid(c)) return true;
+    if (avoidSelf && meInGrid(c) && steps < leavesIn(c)) return true;
     return avoidEnemy && othersInGrid(c);
 }
 
+// The cells reachable from (x0, y0), up to cap, walking outward in order of distance: the own body opens as its
+// tail moves on.
 int Features::freeSpace(int x0, int y0, int cap) {
     Snake& s = *s_;
     int w = a_.width, h = a_.height;
     bool tor = s.score < Rules::WALL_COLLISION;
     bool avoidSelf = s.selfOn || s.warning || s.score >= 90;
     bool avoidEnemy = a_.rivalsKill(s.score + 10);
-    int tail = s.body.tail();
     int x = x0, y = y0;
     if (tor) {
         x = floorMod(x, w);
@@ -161,18 +196,22 @@ int Features::freeSpace(int x0, int y0, int cap) {
         return 0;
     }
     int start = y * w + x;
-    if (blocked(start, avoidSelf, avoidEnemy, tail)) return 0;
+    if (blocked(start, 1, avoidSelf, avoidEnemy)) return 0;
     if (++seenStamp_ == 0x7fffffff) {
         std::fill(seen_.begin(), seen_.end(), 0);
         seenStamp_ = 1;
     }
     seen_[size_t(start)] = seenStamp_;
-    int count = 1, sp = 0;
-    stack_[size_t(sp++)] = start;
-    while (sp > 0 && count < cap) {
-        int c = stack_[size_t(--sp)];
+    int count = 1, k = 0, steps = 1, levelEnd = 1;
+    stack_[0] = start;
+    while (k < count && count < cap) {
+        if (k == levelEnd) {
+            steps++;
+            levelEnd = count;
+        }
+        int c = stack_[size_t(k++)];
         int cx = c % w, cy = c / w;
-        for (int d = 0; d < 4; d++) {
+        for (int d = 0; d < 4 && count < cap; d++) {
             int nx = cx + Rules::DX[d], ny = cy + Rules::DY[d];
             if (tor) {
                 if (nx < 0) nx += w; else if (nx >= w) nx -= w;
@@ -181,10 +220,9 @@ int Features::freeSpace(int x0, int y0, int cap) {
                 continue;
             }
             int n = ny * w + nx;
-            if (seen_[size_t(n)] != seenStamp_ && !blocked(n, avoidSelf, avoidEnemy, tail)) {
+            if (seen_[size_t(n)] != seenStamp_ && !blocked(n, steps + 1, avoidSelf, avoidEnemy)) {
                 seen_[size_t(n)] = seenStamp_;
-                count++;
-                stack_[size_t(sp++)] = n;
+                stack_[size_t(count++)] = n;
             }
         }
     }

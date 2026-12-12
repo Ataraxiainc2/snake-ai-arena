@@ -106,11 +106,15 @@ Arena::Arena(const ArenaConfig& c, const std::vector<TacticEntry*>& tactics, Bra
     int threads = std::clamp(cfg.threads, 1, std::max(1, int(snakes.size())));
     if (threads > 1) pool_ = std::make_unique<Workers>(threads);
     for (int t = 0; t < threads; t++) features_.push_back(std::make_unique<Features>(*this));
-    if (brain_) netScratch_.assign(size_t(threads), std::vector<float>(size_t(2 * brain_->hidden)));
+    if (brain_) {
+        netScratch_.assign(size_t(threads), std::vector<float>(size_t(2 * brain_->hidden)));
+        brain_->setPool(pool_.get());
+    }
     updateCodeFactors();
 }
 
 Arena::~Arena() {
+    if (brain_) brain_->setPool(nullptr);
     pool_.reset();
     for (auto& s : snakes) destroyTactic(*s);
 }
@@ -412,9 +416,14 @@ void Arena::tick() {
         };
         if (pool_) pool_->run(int(snakes.size()), body);
         else for (int i = 0; i < int(snakes.size()); i++) body(0, i);
+        // a death costs the learners more the longer the snake was (lastReward, what tactics see, stays as it is)
         for (auto& s : snakes)
-            if (s->kind != Kind::HUMAN && aliveAtStart_[size_t(s->id)] && learns(*s))
-                brain_->remember(*s, s->lastReward, s->diedLastStep);
+            if (s->kind != Kind::HUMAN && aliveAtStart_[size_t(s->id)] && learns(*s)) {
+                double r = s->lastReward;
+                if (s->diedLastStep)
+                    r -= std::min(Rules::DEATH_COST_MAX, s->score * Rules::DEATH_COST_PER_POINT);
+                brain_->remember(*s, r, s->diedLastStep);
+            }
         brain_->trainStep();
     }
     // 5. deaths and respawn
