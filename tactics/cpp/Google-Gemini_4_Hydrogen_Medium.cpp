@@ -40,7 +40,7 @@ public:
             }
         }
         int tw = p.turnsWithoutFood;
-        bool hu = tw > 800;
+        bool hu = tw > p.starvationTurns*800/1500;
         int tg = tl;
         int bk = 1 << 30;
         for (int i = 0; i < p.foods.size(); i++) {
@@ -54,7 +54,7 @@ public:
                 tg = f;
             }
         }
-        int cp = tw > 1350 ? 1 : (hu ? b.size() / 2 + 2 : b.size() * 2 + (el ? 200 : 150));
+        int cp = tw > p.starvationTurns-150 ? 1 : (hu ? b.size() / 2 + 2 : b.size() * 2 + (el ? 200 : 150));
         int r0 = -1;
         int s0 = INT_MIN_VALUE;
         int bm = p.validMoves[0];

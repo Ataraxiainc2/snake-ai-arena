@@ -16,7 +16,7 @@ int z=e.body[0];
 for(int k=0;k<4;k++){int x=nx(z,k);if(x>=0)o[x]=g;}
 }
 }
-int tw=p.turnsWithoutFood;bool hu=tw>800,sv=tw>p.starvationTurns-150;
+int tw=p.turnsWithoutFood;bool hu=tw>p.starvationTurns*800/1500,sv=tw>p.starvationTurns-150;
 bool wl=p.wallCollision;
 int tg=tl,bk=INT_MAX_VALUE;
 for(int i=0;i<p.foods.size();i++){

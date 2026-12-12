@@ -27,8 +27,8 @@ public:
    if(k<bk){bk=k;tg=f;}
   }
   int cap=b.size()*3/2+120;
-  bool hungry=p.turnsWithoutFood>700;
-  bool starving=p.turnsWithoutFood>=1350;
+  bool hungry=p.turnsWithoutFood>p.starvationTurns*700/1500;
+  bool starving=p.turnsWithoutFood>=p.starvationTurns-150;
   int md=p.myDirection;
   int best=p.validMoves[0];
   int k0=-1,k1=0,k2=0,k3=0,k4=2;

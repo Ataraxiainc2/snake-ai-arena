@@ -40,7 +40,7 @@ public:
             }
         }
         int Y = b.size() * (t ? 1 : (p.enemyCollision ? 3 : 2)) + 120;
-        bool hu = p.turnsWithoutFood > 800;
+        bool hu = p.turnsWithoutFood > p.starvationTurns*800/1500;
         int md = p.myDirection;
         int be = p.validMoves[0];
         int k0 = -1, k1 = 0, k2 = 0, k3 = 0, k4 = 2;

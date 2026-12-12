@@ -40,7 +40,7 @@ o[x] = g;
 }
 o[hd] = g;
 int tw = p.turnsWithoutFood;
-bool hu = tw > 800;
+bool hu = tw > p.starvationTurns*800/1500;
 bool sv = tw > p.starvationTurns - 150;
 int tg = tl;
 int bk = INT_MAX_VALUE;

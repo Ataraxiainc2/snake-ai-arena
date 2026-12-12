@@ -39,8 +39,8 @@ public:
         }
         o[hd] = g;
         int tw = p.turnsWithoutFood;
-        bool hu = tw > 700;
-        bool sv = tw > 1350;
+        bool hu = tw > p.starvationTurns*700/1500;
+        bool sv = tw > p.starvationTurns-150;
         int tg = tl;
         int bk = 999999;
         for (int i = 0; i < p.foods.size(); i++) {

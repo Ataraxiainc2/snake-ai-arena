@@ -38,7 +38,7 @@ public:
         }
         int tw = p.turnsWithoutFood;
         bool sv = tw > p.starvationTurns - 150;
-        hu = tw > 750;
+        hu = tw > p.starvationTurns*750/1500;
         int tg = hd;
         int bk = INT_MAX_VALUE;
         for (int i = 0; i < nf; i++) {

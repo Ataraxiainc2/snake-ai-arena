@@ -110,7 +110,8 @@ on the organizer's PC and on phones, and the game is identical everywhere. The h
    or, while fallen snakes stay out, when one is left. The ranking keeps each snake's best life.
  - Each turn: all choose, all move, all eat (two heads on one food: the first in the list eats), then deaths.
  - A tail cell that is leaving is safe, except the turn after that snake ate.
- - Starvation: 1500 turns without food = death.
+ - Starvation: p.starvationTurns turns without food = death (1500 by default; the phone can set it). Scale any
+   hunger threshold to it, never to a fixed number.
  - Rivals: other tactics, learning DQN snakes and, on the phone, humans.
 
 8. ONE COMPLETE EXAMPLE (it passes the checker)

@@ -32,7 +32,7 @@ public:
         for (int i = 1; i < fh.size(); i++) {
             fh[i] += fh[i - 1];
         }
-        bool hu = p.turnsWithoutFood > 800;
+        bool hu = p.turnsWithoutFood > p.starvationTurns*800/1500;
         int tg = tl;
         int bk = INT_MAX_VALUE;
         for (int i = 0; i < p.foods.size(); i++) {

@@ -52,6 +52,7 @@ GAME
  - Never infer a rule from your score: p.selfCollision, p.wallCollision and p.enemyCollision say what kills you now.
    On the phone with rivals harmless, tactics that blocked rival bodies from 299 boxed themselves in and died at 299.
  - Dying: back to length 1 and score 0 (on the phone the player may keep the fallen out until the next round; then
-   p.enemies lists only the snakes on the board). 1500 turns without food = death.
+   p.enemies lists only the snakes on the board). p.starvationTurns turns without food = death
+   (1500 by default; scale hunger to it, never to a fixed number).
  - A tail cell that is leaving is safe, except the turn after that snake ate.
 

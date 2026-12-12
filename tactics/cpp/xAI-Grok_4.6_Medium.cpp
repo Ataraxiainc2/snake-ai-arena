@@ -49,7 +49,7 @@ public:
                 p.marks[f] = fb + j;
             }
         }
-        hu = p.turnsWithoutFood > 800;
+        hu = p.turnsWithoutFood > p.starvationTurns*800/1500;
         sv = p.turnsWithoutFood > p.starvationTurns - 150;
         need = sv ? 1 : (hu ? max(4, ln) : ln * 2 + 24 + (el ? 40 : 0));
         mv = 0;

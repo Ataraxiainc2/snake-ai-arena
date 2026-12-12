@@ -30,7 +30,7 @@ public:
             }
         }
         int tw = p.turnsWithoutFood;
-        bool hu = tw > 800;
+        bool hu = tw > p.starvationTurns*800/1500;
         bool sv = tw > p.starvationTurns - 150;
         int g0 = p.previousReward == 15.0f ? 1 : 0;
         int tg = tl;

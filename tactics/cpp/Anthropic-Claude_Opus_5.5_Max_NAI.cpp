@@ -31,7 +31,7 @@ public:
 		for (int i = 1; i < fh.size(); i++) {
 			fh[i] += fh[i - 1];
 		}
-		bool hu = p.turnsWithoutFood > 800;
+		bool hu = p.turnsWithoutFood > p.starvationTurns*800/1500;
 		for (int m : p.validMoves) {
 			if (k0 >= 0 && p.nanosLeft() <= 0) break;
 			int c = nx(hd, m), a0 = room(p, b, m, 2 * n + 150), a1 = INT_MAX_VALUE, a2 = hu ? 0 : -ds(c, tl);

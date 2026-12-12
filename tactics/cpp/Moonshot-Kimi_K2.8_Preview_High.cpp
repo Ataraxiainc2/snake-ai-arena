@@ -35,7 +35,7 @@ public:
             }
         }
         int tw = p.turnsWithoutFood;
-        bool hu = tw > 800;
+        bool hu = tw > p.starvationTurns*800/1500;
         bool sv = tw > p.starvationTurns - 150;
         bool wl = p.wallCollision;
         int tg = tl;

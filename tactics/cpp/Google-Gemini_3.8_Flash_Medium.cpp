@@ -55,7 +55,7 @@ bs = p.newMark();
         }
     }
     int cp = b.size() + (el ? 40 : 8);
-    bool hu = p.turnsWithoutFood > 800;
+    bool hu = p.turnsWithoutFood > p.starvationTurns*800/1500;
     int md = p.myDirection;
     int be = p.validMoves[0];
     int k0 = -1;

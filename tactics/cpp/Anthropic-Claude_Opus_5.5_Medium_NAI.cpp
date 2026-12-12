@@ -28,7 +28,7 @@ public:
                 }
             }
         }
-        bool hu = p.turnsWithoutFood > 800;
+        bool hu = p.turnsWithoutFood > p.starvationTurns*800/1500;
         int g0 = p.previousReward == 15.0f ? 1 : 0;
         int tg = b[b.size() - 1];
         int bk = INT_MAX_VALUE;

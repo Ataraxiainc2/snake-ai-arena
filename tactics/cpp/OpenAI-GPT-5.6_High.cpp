@@ -41,7 +41,7 @@ public:
             }
         }
         int tw = p.turnsWithoutFood;
-        bool hu = tw > 800;
+        bool hu = tw > p.starvationTurns*800/1500;
         bool sv = tw > p.starvationTurns - 150;
         int cp = sv ? 1 : (hu ? b.size() / 2 + 2 : b.size() * 2 + 180 + (el ? 60 : 0));
         bool wl = p.wallCollision;

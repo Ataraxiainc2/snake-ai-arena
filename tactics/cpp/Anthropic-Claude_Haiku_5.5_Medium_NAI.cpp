@@ -44,7 +44,7 @@ public:
             }
         }
         int tw = p.turnsWithoutFood;
-        bool hu = tw > 800;
+        bool hu = tw > p.starvationTurns*800/1500;
         bool sv = tw > p.starvationTurns - 150;
         int md = p.myDirection;
         int cap = sv ? 1 : (hu ? b.size() / 2 + 2 : b.size() * 3 / 2 + 120 + (el ? 40 : 0));

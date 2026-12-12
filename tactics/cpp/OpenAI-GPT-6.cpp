@@ -35,7 +35,7 @@ public:
             }
         }
         mark[hd] = bad;
-        bool hungry = p.turnsWithoutFood > 800;
+        bool hungry = p.turnsWithoutFood > p.starvationTurns*800/1500;
         bool starving = p.turnsWithoutFood > p.starvationTurns - 150;
         int target = tl;
         int bestFood = INT_MAX_VALUE;
