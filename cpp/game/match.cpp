@@ -18,7 +18,6 @@ namespace {
 
 constexpr int MAX_SNAKES = 400;
 constexpr int LEARNER_SEATS = 3;  // the DQN learners' seats when the models could fill the board
-constexpr int MIN_FOODS = 8;
 constexpr int MAX_THREADS = 8;
 constexpr int64_t EPISODE_WAIT_MS = 60000;
 constexpr int COUNTDOWN_S = 3;
@@ -151,7 +150,7 @@ bool Match::prepare() {
     plan_.height = height;
     plan_.snakes = snakes;
     plan_.threads = std::clamp(host_->cpu_cores, 1, MAX_THREADS);
-    plan_.turnsPerSecond = settings_.turnsPerSecond;
+    plan_.turnsPerSecond = settings_.turnsPerSecond();
     plan_.locked = settings_.lockedBudget;
     plan_.lockedFuel = settings_.lockedFuel;
     plan_.bundleSha = source_.sha256;
@@ -169,14 +168,18 @@ bool Match::prepare() {
     cfg.width = width;
     cfg.height = height;
     cfg.snakes = snakes;
-    cfg.foods = resume_ ? resume_->arena.foodsWanted
-                        : std::max(MIN_FOODS, int(std::nearbyint(snakes * Settings::foodPerSnake(settings_.food))));
+    const Settings::Rules rules = settings_.rulesFor(width, height, snakes);
+    cfg.foods = resume_ ? resume_->arena.foodsWanted : rules.foods;
     cfg.seed = seed_;
     cfg.humans = humans_;
     cfg.fuel = budget_.perCall;
     cfg.budgetNanos = budget_.callNanos;
     cfg.threads = plan_.threads;
-    cfg.rivalsKillAt = Settings::rivalsKillAt(settings_.touch, width, height, snakes);
+    cfg.rivalsKillAt = rules.rivalsAt;
+    cfg.selfAt = rules.selfAt;
+    cfg.wallsAt = rules.wallsAt;
+    cfg.warningTurns = rules.warning;
+    cfg.starvationTurns = rules.starvation;
     cfg.comeback = settings_.comeback;
     cfg.dqnNames = learners;
     brain_ = std::make_unique<sbr::Brain>(seed_);
@@ -275,7 +278,7 @@ void Match::frame(int fps, bool gap) {
         hold_--;
         return;
     }
-    credits_ = std::min(MAX_BACKLOG, credits_ + double(settings_.turnsPerSecond) / fps_);
+    credits_ = std::min(MAX_BACKLOG, credits_ + double(settings_.turnsPerSecond()) / fps_);
     if (credits_ >= 1) cv_.notify_all();
 }
 
@@ -368,7 +371,7 @@ void Match::publish(bool standings) {
         }
         int head = sn.alive ? sn.body.head() : -1;  // a snake out of the episode is not on the board
         if (head >= 0) {
-            s->cells[size_t(head)] = blink && (sn.warning || a.frame < sn.flashUntil) ? ALERT : look.head;
+            s->cells[size_t(head)] = blink && (sn.warning || sn.walls.warning || sn.rivals.warning || a.frame < sn.flashUntil) ? ALERT : look.head;
             s->links[size_t(head)] |= Snapshot::HEAD_CELL;
         }
         if (sn.alive) s->left++;
@@ -400,6 +403,9 @@ void Match::publish(bool standings) {
     s->episode = a.episode + 1;
     s->snakes = int(a.snakes.size());
     s->rivalsKillAt = a.cfg.rivalsKillAt;
+    s->selfAt = a.cfg.selfAt;
+    s->wallsAt = a.cfg.wallsAt;
+    s->warningTurns = a.cfg.warningTurns;
     s->turnsPerSecond = tps_;
     s->tickMs = a.lastTickNanos / 1e6;
     s->decideMs = a.lastDecideNanos / 1e6;
@@ -457,7 +463,7 @@ void Match::save(bool episodeEnded) {
     sbr::Telemetry::Fields run{{"platform", json(std::string("android"))},
                                {"app", json(std::string("EmuGaMind"))},
                                {"players", std::to_string(humans_)},
-                               {"turns_per_second", std::to_string(settings_.turnsPerSecond)},
+                               {"turns_per_second", std::to_string(settings_.turnsPerSecond())},
                                {"dqn_only", settings_.dqnOnly ? "true" : "false"},
                                {"rivals_kill_at", rivalsKillAtJson()},
                                {"comeback", json(std::string(COMEBACK_NAMES[settings_.comeback]))},
@@ -498,7 +504,7 @@ Json Match::finish(bool record) {
     r.set("comeback", COMEBACK_NAMES[settings_.comeback]);
     r.set("turns", double(a.frame)).set("episodes", double(a.episode + 1)).set("snakes", double(a.snakes.size()));
     r.set("board", std::to_string(a.width) + "x" + std::to_string(a.height)).set("seed", double(seed_));
-    r.set("turns_per_second", double(settings_.turnsPerSecond));
+    r.set("turns_per_second", double(settings_.turnsPerSecond()));
     Json tm = Json::object();
     tm.set("average", ticks_ ? double(tickNanos_) / double(ticks_) / 1e6 : 0.0).set("max", double(tickNanosMax_) / 1e6);
     r.set("turn_ms", tm);
@@ -569,7 +575,7 @@ void Match::writeMatch(sbr::StateWriter& w) const {
     brain_->writeState(w);
 }
 
-bool Match::Resume::read(sbr::StateReader& r, Resume& out) {
+bool Match::Resume::read(sbr::StateReader& r, Resume& out, int version) {
     out.seed = r.pod<int64_t>();
     out.playMs = r.pod<int64_t>();
     out.startedAt = r.str(256);
@@ -578,7 +584,7 @@ bool Match::Resume::read(sbr::StateReader& r, Resume& out) {
     if (!r.ok || n == 0 || n > uint32_t(MAX_SNAKES)) return false;
     out.tactics.resize(n);
     for (auto& t : out.tactics) t = r.str(256);
-    return r.ok && sbr::Arena::readState(r, out.arena) && out.arena.snakes.size() == n &&
+    return r.ok && sbr::Arena::readState(r, out.arena, version) && out.arena.snakes.size() == n &&
            sbr::Brain::readState(r, out.brain);
 }
 

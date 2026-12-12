@@ -33,7 +33,9 @@ constexpr uint32_t BG = 0x0E1216, PANEL = 0x000000, WHITE = 0xFFFFFF, DIM = 0x90
 
 enum Screen { SETUP, KEYBOARD, MATCH, MENU, FINAL };
 
-enum Row { PLAYERS, SNAKES, BOARD, RIVALS, TOUCH, COMEBACK, SPEED, FOOD, BUDGET, VOICE, AI, NAMES, PLAY, ROWS };
+enum Row { PLAYERS, SNAKES, BOARD, RIVALS, FOOD, SPEED, COMEBACK, BODY, WALLS, TOUCH, WARNING, STARVATION, BUDGET, VOICE,
+           AI, NAMES, PLAY, ROWS };
+constexpr int VISIBLE_ROWS = 12;  // the setup's rows on screen at once; the list scrolls with the selection
 
 // Buttons pressed this frame (edges) with auto-repeat on the directions; the stick counts as the d-pad.
 struct Pads {
@@ -112,8 +114,9 @@ struct Game {
     bool showHelp = true, showStatus = true;
     std::string kbText;
     int menuScroll = 0, menuButton = 0;
-    bool typing = false;  // the setup's exact snake count is being typed
+    bool typing = false;  // the selected row's exact number is being typed
     int typedBefore = 0;  // and what it was, for B
+    int setupTop = 0;     // the first setup row on screen
     int finalScroll = 0;
     std::vector<std::pair<std::string, uint32_t>> report;
     int64_t lastFrame = 0;
@@ -165,8 +168,7 @@ struct Game {
             case PLAYERS:
                 return s.humans == 0 ? tr("ninguno (solo mirar)", "none (watch)", "nenhum (só assistir)") : std::to_string(s.humans);
             case SNAKES:
-                if (s.snakes == Settings::EXACT)
-                    return fmt(tr("exacto: %1", "exact: %1", "exato: %1"), {std::to_string(s.exactSnakes)});
+                if (s.snakes == Settings::EXACT) return exact(s.exactSnakes);
                 return s.snakes == 0 ? tr("automático", "auto", "automático") : std::to_string(s.snakes);
             case BOARD: {
                 if (s.board == Settings::AUTO) return tr("automático", "auto", "automático");
@@ -181,9 +183,23 @@ struct Game {
                 return s.dqnOnly ? tr("solo serpientes DQN", "only DQN snakes", "só cobras DQN")
                                  : tr("modelos de IA y DQN", "AI models and DQN", "modelos de IA e DQN");
             case TOUCH:
-                return s.touch == Settings::TOUCH_300    ? tr("mata desde 300 puntos", "kills from 300 points", "mata a partir de 300 pontos")
-                       : s.touch == Settings::TOUCH_AUTO ? tr("automático (según el espacio)", "auto (by the room)", "automático (pelo espaço)")
-                                                         : tr("no mata", "never kills", "não mata");
+                return s.touch == Settings::TOUCH_300     ? killsFrom(300)
+                       : s.touch == Settings::TOUCH_EXACT ? exact(s.exactTouch)
+                       : s.touch == Settings::TOUCH_AUTO  ? tr("automático (según el espacio)", "auto (by the room)", "automático (pelo espaço)")
+                                                          : tr("no mata", "never kills", "não mata");
+            case BODY:
+                return ruleValue(s.selfAt, s.exactSelfAt, automatic(killsFrom(sbr::Rules::SELF_COLLISION)));
+            case WALLS:
+                return ruleValue(s.wallsAt, s.exactWallsAt, automatic(killsFrom(sbr::Rules::WALL_COLLISION)));
+            case WARNING:
+                if (s.warning == Settings::EXACT) return exact(s.exactWarning);
+                if (s.warning == Settings::AUTO_RULE) return automatic(counted(sbr::Rules::RULE_WARNING_TURNS, TURNS));
+                return s.warning == 0 ? tr("ninguno: aplica al llegar", "none: applies at once", "nenhum: vale ao chegar")
+                                      : counted(s.warning, TURNS);
+            case STARVATION:
+                if (s.starvation == Settings::EXACT) return exact(s.exactStarvation);
+                if (s.starvation == Settings::AUTO_RULE) return automatic(counted(sbr::Rules::STARVATION_TURNS, TURNS));
+                return counted(s.starvation, TURNS);
             case COMEBACK:
                 return s.comeback == Settings::BACK_NEVER
                            ? tr("queda fuera hasta la próxima ronda", "out until the next round", "fica fora até a próxima rodada")
@@ -191,11 +207,13 @@ struct Game {
                            ? tr("automático (vuelve hasta que cae la mitad)", "auto (back until half have fallen)",
                                 "automático (volta até cair a metade)")
                            : tr("vuelve a jugar", "plays on", "volta a jogar");
-            case SPEED: return counted(s.turnsPerSecond, TURNS) + "/s";
+            case SPEED:
+                return s.speed == Settings::EXACT ? exact(s.exactSpeed) + "/s" : counted(s.speed, TURNS) + "/s";
             case FOOD:
-                return s.food == Settings::SCARCE   ? tr("escasa", "scarce", "escassa")
-                       : s.food == Settings::PLENTY ? tr("abundante", "plenty", "abundante")
-                                                    : tr("normal", "normal", "normal");
+                return s.food == Settings::SCARCE       ? tr("escasa", "scarce", "escassa")
+                       : s.food == Settings::PLENTY     ? tr("abundante", "plenty", "abundante")
+                       : s.food == Settings::EXACT_FOOD ? exact(s.exactFood)
+                                                        : tr("automática (normal)", "auto (normal)", "automática (normal)");
             case BUDGET:
                 return s.lockedBudget ? tr("fijo (torneos)", "fixed (tournaments)", "fixo (torneios)")
                                       : tr("medido en este equipo", "measured on this device", "medido neste aparelho");
@@ -217,6 +235,10 @@ struct Game {
             case BOARD: return tr("Tablero", "Board", "Tabuleiro");
             case RIVALS: return tr("Rivales", "Rivals", "Rivais");
             case TOUCH: return tr("Tocar a otra serpiente", "Touching another snake", "Tocar outra cobra");
+            case BODY: return tr("Chocar con su cuerpo", "Hitting its own body", "Bater no próprio corpo");
+            case WALLS: return tr("Chocar con la pared", "Hitting the wall", "Bater na parede");
+            case WARNING: return tr("Aviso antes de cada regla", "Warning before each rule", "Aviso antes de cada regra");
+            case STARVATION: return tr("Morir de hambre tras", "Starving after", "Morrer de fome após");
             case COMEBACK: return tr("Después de morir", "After dying", "Depois de morrer");
             case SPEED: return tr("Velocidad", "Speed", "Velocidade");
             case FOOD: return tr("Comida", "Food", "Comida");
@@ -250,8 +272,12 @@ struct Game {
             case RIVALS: s.dqnOnly = !s.dqnOnly; break;
             case TOUCH: s.touch = (s.touch + d + Settings::TOUCHES) % Settings::TOUCHES; break;
             case COMEBACK: s.comeback = (s.comeback + d + Settings::COMEBACKS) % Settings::COMEBACKS; break;
-            case SPEED: s.turnsPerSecond = cycle(s.turnsPerSecond, Settings::SPEED_CHOICES, d); break;
+            case SPEED: s.speed = cycle(s.speed, Settings::SPEED_CHOICES, d); break;
             case FOOD: s.food = (s.food + d + Settings::FOODS) % Settings::FOODS; break;
+            case BODY: s.selfAt = cycle(s.selfAt, Settings::SELF_CHOICES, d); break;
+            case WALLS: s.wallsAt = cycle(s.wallsAt, Settings::WALL_CHOICES, d); break;
+            case WARNING: s.warning = cycle(s.warning, Settings::WARNING_CHOICES, d); break;
+            case STARVATION: s.starvation = cycle(s.starvation, Settings::STARVATION_CHOICES, d); break;
             case BUDGET: s.lockedBudget = !s.lockedBudget; break;
             case VOICE: s.voice = !s.voice; break;
             case AI: s.aiAfterEpisode = !s.aiAfterEpisode; break;
@@ -265,9 +291,9 @@ struct Game {
     void activate(int r) {
         if (r == PLAY) {
             startMatch();
-        } else if (r == SNAKES && settings.snakes == Settings::EXACT) {
+        } else if (Typed t = typed(r); t.value) {
             typing = true;
-            typedBefore = settings.exactSnakes;
+            typedBefore = *t.value;
         } else if (r == NAMES) {
             if (settings.humans == 0) return;
             kbPlayer = namePlayer;
@@ -289,16 +315,73 @@ struct Game {
     }
     static int rowY(int position) { return 84 + position * 38; }
 
-    // The exact snake count, typed on the Snakes row: ←→ one, ↑↓ ten, LB RB a hundred; A keeps it, B goes back.
-    void typeSnakes(uint32_t b) {
-        int& n = settings.exactSnakes;
+    // A row's exact number while "exact" is chosen on it: where it is kept and its range (value null: not typed).
+    struct Typed {
+        int* value = nullptr;
+        int low = 0, high = 0;
+    };
+    Typed typed(int r) {
+        Settings& s = settings;
+        switch (r) {
+            case SNAKES:
+                if (s.snakes == Settings::EXACT) return {&s.exactSnakes, Settings::MIN_EXACT, Settings::maxSnakes(s.board)};
+                break;
+            case SPEED:
+                if (s.speed == Settings::EXACT) return {&s.exactSpeed, 1, Settings::MAX_SPEED};
+                break;
+            case FOOD:
+                if (s.food == Settings::EXACT_FOOD) return {&s.exactFood, 1, Settings::MAX_TYPED};
+                break;
+            case TOUCH:
+                if (s.touch == Settings::TOUCH_EXACT) return {&s.exactTouch, 1, Settings::MAX_TYPED};
+                break;
+            case BODY:
+                if (s.selfAt == Settings::EXACT) return {&s.exactSelfAt, 1, Settings::MAX_TYPED};
+                break;
+            case WALLS:
+                if (s.wallsAt == Settings::EXACT) return {&s.exactWallsAt, 1, Settings::MAX_TYPED};
+                break;
+            case WARNING:
+                if (s.warning == Settings::EXACT) return {&s.exactWarning, 0, Settings::MAX_TYPED};
+                break;
+            case STARVATION:
+                if (s.starvation == Settings::EXACT) return {&s.exactStarvation, Settings::MIN_STARVATION, Settings::MAX_TYPED};
+                break;
+            default: break;
+        }
+        return {};
+    }
+
+    static std::string automatic(const std::string& what) {
+        return fmt(tr("automático (%1)", "auto (%1)", "automático (%1)"), {what});
+    }
+    static std::string exact(int n) { return fmt(tr("exacto: %1", "exact: %1", "exato: %1"), {std::to_string(n)}); }
+    static std::string killsFrom(int score) {
+        return fmt(tr("mata desde %1 puntos", "kills from %1 points", "mata a partir de %1 pontos"), {std::to_string(score)});
+    }
+    // A rule's score on its row: automatic, a score, never, or the exact one.
+    static std::string ruleValue(int v, int exactValue, const std::string& automatic) {
+        if (v == Settings::EXACT) return exact(exactValue);
+        if (v == Settings::AUTO_RULE) return automatic;
+        if (v >= sbr::Rules::NEVER) return tr("nunca mata", "never kills", "nunca mata");
+        return killsFrom(v);
+    }
+
+    // The exact number, typed on its row: ←→ one, ↑↓ ten, LB RB a hundred; A keeps it, B goes back.
+    void typeNumber(uint32_t b) {
+        Typed t = typed(row);
+        if (!t.value) {
+            typing = false;
+            return;
+        }
+        int& n = *t.value;
         if (b & GD_LEFT) n -= 1;
         if (b & GD_RIGHT) n += 1;
         if (b & GD_DOWN) n -= 10;
         if (b & GD_UP) n += 10;
         if (b & GD_LB) n -= 100;
         if (b & GD_RB) n += 100;
-        n = std::clamp(n, int(Settings::MIN_EXACT), Settings::maxSnakes(settings.board));
+        n = std::clamp(n, t.low, t.high);
         if (b & GD_B) n = typedBefore;
         if (b & (GD_A | GD_B | GD_START)) typing = false;
     }
@@ -306,7 +389,7 @@ struct Game {
     void setupInput() {
         uint32_t b = pads.any();
         if (typing) {
-            typeSnakes(b);
+            typeNumber(b);
             return;
         }
         const std::vector<int> shown = rows();
@@ -326,8 +409,15 @@ struct Game {
         c.clear(BG);
         c.text(W / 2, 14, "Snake Battle Royale", ACCENT, Size::TITLE, Align::CENTER);
         const std::vector<int> shown = rows();
-        for (int k = 0; k < int(shown.size()); k++) {
-            const int r = shown[size_t(k)], y = rowY(k);
+        const int count = int(shown.size());
+        const int at = int(std::find(shown.begin(), shown.end(), row) - shown.begin());
+        if (at < setupTop) setupTop = at;
+        if (at >= setupTop + VISIBLE_ROWS) setupTop = at - VISIBLE_ROWS + 1;
+        setupTop = std::clamp(setupTop, 0, std::max(0, count - VISIBLE_ROWS));
+        if (setupTop > 0) c.text(W / 2, rowY(0) - 30, "↑", DIM, Size::TEXT, Align::CENTER);
+        if (setupTop + VISIBLE_ROWS < count) c.text(W / 2, rowY(VISIBLE_ROWS) - 8, "↓", DIM, Size::TEXT, Align::CENTER);
+        for (int k = setupTop; k < count && k < setupTop + VISIBLE_ROWS; k++) {
+            const int r = shown[size_t(k)], y = rowY(k - setupTop);
             bool sel = r == row;
             if (sel) c.fill(300, y - 3, 960, 35, SELECT);
             if (r == PLAY) {
@@ -336,11 +426,11 @@ struct Game {
             }
             c.text(640, y, label(r), sel ? WHITE : DIM, Size::LARGE, Align::RIGHT);
             bool off = r == NAMES && settings.humans == 0;
-            const bool typed = typing && r == SNAKES;
+            const bool typedRow = typing && sel;
             std::string v = sel && !off ? "‹ " + value(r) + " ›" : value(r);
-            c.text(680, y, v, off ? DIM : typed ? ACCENT : sel ? GOLD : WHITE, Size::LARGE);
+            c.text(680, y, v, off ? DIM : typedRow ? ACCENT : sel ? GOLD : WHITE, Size::LARGE);
             if (sel && r == NAMES && !off) c.text(1250, y + 4, tr("A: escribir", "A: type", "A: escrever"), DIM, Size::TEXT);
-            if (sel && !typing && r == SNAKES && settings.snakes == Settings::EXACT)
+            if (sel && !typing && typed(r).value)
                 c.text(1250, y + 4, tr("A: elegir número", "A: set the number", "A: escolher número"), DIM, Size::TEXT);
         }
         int y = 548;
@@ -1017,7 +1107,7 @@ struct Game {
     // preparing) it is the setup screen's. Built when its size is asked and handed over when it is saved, if no frame
     // went by in between.
     static constexpr uint32_t STATE_TAG = 0x53524253;  // "SBRS"
-    static constexpr uint32_t STATE_VERSION = 1;
+    static constexpr uint32_t STATE_VERSION = 2;  // 1: before the walls and rivals had a warning (still read)
     std::vector<uint8_t> state;
     int64_t stateFrame = -1;
 
@@ -1052,7 +1142,9 @@ struct Game {
     // Everything is read and checked before the game changes: a state that does not read leaves it as it was.
     bool loadState(const void* data, size_t size) {
         sbr::StateReader r(data, size);
-        if (r.pod<uint32_t>() != STATE_TAG || r.pod<uint32_t>() != STATE_VERSION) return false;
+        if (r.pod<uint32_t>() != STATE_TAG) return false;
+        const uint32_t version = r.pod<uint32_t>();
+        if (version < 1 || version > STATE_VERSION) return false;
         bool ok = false;
         Json setup = Json::parse(r.str(1 << 16), &ok);
         bool playing = r.pod<uint8_t>() != 0;
@@ -1060,10 +1152,15 @@ struct Game {
         std::shared_ptr<Match::Resume> resume;
         if (playing) {
             resume = std::make_shared<Match::Resume>();
-            if (!Match::Resume::read(r, *resume)) return false;
+            if (!Match::Resume::read(r, *resume, int(version))) return false;
         }
         if (!r.done()) return false;
         Settings loaded = Settings::fromJson(setup);
+        if (version == 1) {
+            // saved before the rules could be set: the scores they were played with then
+            loaded.selfAt = 100;
+            loaded.wallsAt = 200;
+        }
         if (resume && resume->arena.humans != std::clamp(loaded.humans, 0, sbr::Rules::MAX_HUMANS)) return false;
         // the match on screen gives way to the saved one, its learning kept; it is recorded only when no match comes
         // back in its place (the restored one is recorded when it ends)

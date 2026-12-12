@@ -87,7 +87,7 @@ int runCommand(const Options& o) {
         cfg.budgetNanos = o.i64("budget-us", 0) * 1000;
         cfg.fuel = o.i64("fuel", 0);
         cfg.threads = o.integer("threads", std::min(cpuCount(), 8));
-        cfg.rivalsKillAt = o.rivalsKillAt();
+        o.rules(cfg);
         cfg.comeback = o.comeback();
         std::unique_ptr<Brain> brain =
             snakes > players && !o.flag("no-dqn") ? std::make_unique<Brain>(cfg.seed) : nullptr;

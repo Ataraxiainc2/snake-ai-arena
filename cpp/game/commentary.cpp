@@ -19,6 +19,12 @@ std::string kindOf(const Snapshot& s, const sbr::Standings::Row& r) {
     return "AI-written tactic";
 }
 
+// "A snake dies on <what> from N points", or never.
+std::string ruleLine(const char* what, int at) {
+    return at >= sbr::Rules::NEVER ? std::string("A snake never dies on ") + what
+                                   : std::string("A snake dies on ") + what + " from " + std::to_string(at) + " points";
+}
+
 std::string row(const Snapshot& s, const sbr::Standings::Row& r) {
     const bool human = r.snake < int(s.humans.size());
     std::string name = human || r.name.rfind("DQN ", 0) == 0 ? r.name : speakable(r.name);
@@ -67,10 +73,10 @@ std::string Commentary::prompt(const Snapshot& s, bool ended) {
     std::string p = "You comment on Snake Battle Royale for its human players. " + std::to_string(s.snakes) +
                     " snakes share a wrapping grid and score by eating: tactics written by AI models, DQN snakes that learn "
                     "while they play, and " + std::to_string(s.humans.size()) + (s.humans.size() == 1 ? " human player" : " human players") +
-                    ". From 100 points a snake dies on its own body, from 200 on the walls" +
+                    ". " + ruleLine("its own body", s.selfAt) + "; " + ruleLine("the walls", s.wallsAt) +
                     (s.rivalsKillAt >= sbr::Rules::NEVER ? std::string("; touching another snake never kills in this match")
                                                          : ", from " + std::to_string(s.rivalsKillAt) + " on any snake") +
-                    ".\n\n";
+                    " (each " + std::to_string(s.warningTurns) + " turns after reaching its score).\n\n";
     p += ended ? "Episode " + std::to_string(s.episode) + " has just ended. Its top five:\n"
                : "Episode " + std::to_string(s.episode) + " so far, turn " + std::to_string(s.turn) + ". Its top five:\n";
     for (int i = 0; i < TOP && i < int(s.standings.size()); i++) p += row(s, s.standings[size_t(i)]);

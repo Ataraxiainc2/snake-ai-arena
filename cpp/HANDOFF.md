@@ -46,8 +46,13 @@ relinked only when an object changed, and an unchanged .gdr is not rewritten (th
 | `watch.*`, `commentary.*` | The lines and voice at the top of the board; the player's AI comment (ABI 3) |
 | `canvas.*`, `looks.*`, `text.*`, `json.*`, `sha256.*` | Drawing, colours, three languages, JSON, sha256 |
 
-- Setup: snakes (choices plus "exact: N"), board, food, what touching a rival does (never, from 300, automatic) and
-  what happens after dying (plays on, out until the next round, automatic). With fewer seats than tactics, seats go
+- Setup: snakes, food, speed, the scores from which the own body, the walls and the rivals kill, the warning before
+  each rule (600 turns: the score reached, then the rule) and the turns of starvation; each automatic, a few presets
+  or "exact: N" (A types it). Automatic: the own body from 100, the walls from 200 (on the phone's 388 snakes they
+  ranked the tactics the most alike from seed to seed: 0.62 against 0.42 for 200/390 and 0.53 for 50/100), the
+  rivals never by default. After dying: plays on, out until the next
+  round, automatic. The setup list scrolls (12 rows on screen). Save states are version 2 (the walls' and rivals'
+  clocks); version 1 still loads, on 100 and 200. With fewer seats than tactics, seats go
   by the best score in `q_tables.bin` (a tactic's adjusted for code length); learners keep 3 seats (at most half);
   without history the choice is random by the match seed.
 - In the match: Start opens the menu, RT shows or hides the live standings (remembered), Y and X spotlight and follow

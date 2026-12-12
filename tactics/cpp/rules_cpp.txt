@@ -93,11 +93,12 @@ on the organizer's PC and on phones, and the game is identical everywhere. The h
    board and up to width - 2 snakes, 388 on 390x180). Never assume a size.
  - Food: +1 score, +1 length. Foods = 0.8 x snakes (min 8); on the phone the player picks scarce (0.4), normal (0.8)
    or plenty (1.6). Dying sends you back to length 1, score 0, and leaves food on every 2nd cell of your body.
- - What kills, by your score: below 100 nothing (the board wraps). From 100 (after a 600-turn warning) your own body.
-   From 200 the walls (no wrap). Rivals' bodies: it depends on the match. On the PC from 300. On the phone the
-   player chooses: never (the default: hundreds of snakes cannot keep off each other), automatic (from 300, 400 or
-   500 by the cells each snake has, or never when crowded) or from 300. While it applies, a head-on kills everyone
-   there whose score has reached it, and the move that reaches it already counts.
+ - What kills, by your score, each rule a warning after you reach it (600 turns by default; p.selfCollisionWarning
+   flags the own body's): below the first score nothing (the board wraps). Then your own body (from 100 on the PC).
+   Then the walls (from 200 on the PC; no wrap). Rivals' bodies: from 300 on the PC. On the phone the player sets
+   each score: automatic (100, 200; rivals never by default, or 300-500 by the room each snake has), a number, or
+   never; the warning and p.starvationTurns can change too.
+   While the rivals' rule applies, a head-on kills everyone there it applies to. A rule stays on until you die.
  - NEVER infer a rule from your score: p.selfCollision, p.wallCollision and p.enemyCollision say what kills you on
    this move. Phone, 2026-12-09 (388 snakes, rivals never killed): every tactic tested myScore > 298, walled
    itself in with rival bodies at 299 and died there on its own body, 6 lives out of 6; the DQN learners reached

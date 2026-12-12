@@ -210,20 +210,26 @@ void Watch::event(const sbr::GameEvent& e, int64_t now) {
     std::string n = ctx_.nameOf(*a.snakes[size_t(e.snake)]);
     std::string t;
     if (e.kind == "warn100") {
-        t = fmt(tr("%1 llegó a 100 puntos: pronto chocar con su propio cuerpo lo matará",
-                   "%1 reached 100 points: soon hitting its own body will kill it",
-                   "%1 chegou a 100 pontos: logo bater no próprio corpo vai matá-lo"), {n});
+        t = fmt(tr("%1 llegó a %2 puntos: pronto chocar con su propio cuerpo lo matará",
+                   "%1 reached %2 points: soon hitting its own body will kill it",
+                   "%1 chegou a %2 pontos: logo bater no próprio corpo vai matá-lo"), {n, std::to_string(a.cfg.selfAt)});
     } else if (e.kind == "rule100") {
         t = fmt(tr("Desde ahora, si %1 choca con su propio cuerpo, muere", "From now on, if %1 hits its own body, it dies",
                    "A partir de agora, se %1 bater no próprio corpo, morre"), {n});
+    } else if (e.kind == "warn200") {
+        t = fmt(tr("%1 llegó a %2 puntos: pronto las paredes lo matarán", "%1 reached %2 points: soon the walls will kill it",
+                   "%1 chegou a %2 pontos: logo as paredes vão matá-lo"), {n, std::to_string(a.cfg.wallsAt)});
     } else if (e.kind == "walls") {
-        t = fmt(tr("%1 llegó a 200 puntos: desde ahora las paredes lo matan", "%1 reached 200 points: from now on the walls kill it",
-                   "%1 chegou a 200 pontos: a partir de agora as paredes o matam"), {n});
-    } else if (e.kind == "rivals") {
-        t = fmt(tr("%1 llegó a %2 puntos: desde ahora tocar a cualquier serpiente lo mata",
-                   "%1 reached %2 points: from now on touching any snake kills it",
-                   "%1 chegou a %2 pontos: a partir de agora tocar qualquer cobra o mata"),
+        t = fmt(tr("Desde ahora, si %1 choca con la pared, muere", "From now on, if %1 hits the wall, it dies",
+                   "A partir de agora, se %1 bater na parede, morre"), {n});
+    } else if (e.kind == "warnrivals") {
+        t = fmt(tr("%1 llegó a %2 puntos: pronto tocar a cualquier serpiente lo matará",
+                   "%1 reached %2 points: soon touching any snake will kill it",
+                   "%1 chegou a %2 pontos: logo tocar qualquer cobra vai matá-lo"),
                 {n, std::to_string(a.cfg.rivalsKillAt)});
+    } else if (e.kind == "rivals") {
+        t = fmt(tr("Desde ahora, si %1 toca a cualquier serpiente, muere", "From now on, if %1 touches any snake, it dies",
+                   "A partir de agora, se %1 tocar qualquer cobra, morre"), {n});
     } else if (e.kind == "ten") {
         int64_t turns = std::atoll(e.detail.c_str());
         if (turns <= 0 || turns >= record_) return;
@@ -244,7 +250,8 @@ void Watch::event(const sbr::GameEvent& e, int64_t now) {
     Voice voice = who && who->kind == sbr::Kind::HUMAN ? Voice::PLAYER : e.kind == "ten" ? Voice::GAME : Voice::RIVAL;
     // A rule milestone teaches the rule: read aloud the first time a rival reaches it, then only shown (hundreds of
     // snakes reach 100 points); the player's own are always read.
-    bool rule = e.kind == "warn100" || e.kind == "rule100" || e.kind == "walls" || e.kind == "rivals";
+    bool rule = e.kind == "warn100" || e.kind == "rule100" || e.kind == "warn200" || e.kind == "walls" ||
+                e.kind == "warnrivals" || e.kind == "rivals";
     if (rule && voice != Voice::PLAYER && !taught_.insert(e.kind).second) {
         add(Message{t, colorOf(e.snake), now + MESSAGE_MS, false});
         return;
@@ -383,15 +390,30 @@ void Watch::hint(int64_t now) {
 }
 
 void Watch::rules(int64_t now) {
-    int at = ctx_.arena ? ctx_.arena->cfg.rivalsKillAt : sbr::Rules::NEVER;
-    std::string line = tr("Reglas: desde 100 puntos una serpiente muere al chocar con su cuerpo y desde 200 con las paredes",
-                          "Rules: from 100 points a snake dies on its own body and from 200 on the walls",
-                          "Regras: a partir de 100 pontos uma cobra morre no próprio corpo e a partir de 200 nas paredes");
+    const sbr::ArenaConfig cfg = ctx_.arena ? ctx_.arena->cfg : sbr::ArenaConfig{};
+    int at = cfg.rivalsKillAt;
+    std::string line =
+        cfg.selfAt >= sbr::Rules::NEVER
+            ? tr("Reglas: chocar con el propio cuerpo nunca mata", "Rules: hitting the own body never kills",
+                 "Regras: bater no próprio corpo nunca mata")
+            : fmt(tr("Reglas: desde %1 puntos una serpiente muere al chocar con su cuerpo",
+                     "Rules: from %1 points a snake dies on its own body",
+                     "Regras: a partir de %1 pontos uma cobra morre no próprio corpo"), {std::to_string(cfg.selfAt)});
+    line += cfg.wallsAt >= sbr::Rules::NEVER
+                ? tr("; las paredes nunca matan: el tablero siempre da la vuelta", "; the walls never kill: the board always wraps",
+                     "; as paredes nunca matam: o tabuleiro sempre dá a volta")
+                : fmt(tr("; desde %1, con las paredes", "; from %1, on the walls", "; a partir de %1, nas paredes"),
+                      {std::to_string(cfg.wallsAt)});
     line += at >= sbr::Rules::NEVER
                 ? tr("; tocar a otra serpiente no mata en esta partida", "; touching another snake never kills in this match",
                      "; tocar outra cobra não mata nesta partida")
                 : fmt(tr("; desde %1, tocar a otra serpiente también mata", "; from %1, touching another snake kills too",
                          "; a partir de %1, tocar outra cobra também mata"), {std::to_string(at)});
+    line += cfg.warningTurns <= 0
+                ? tr("; cada regla aplica en cuanto se llega a sus puntos", "; each rule applies as soon as its score is reached",
+                     "; cada regra vale assim que se chega aos seus pontos")
+                : fmt(tr("; cada regla, %1 después de llegar a sus puntos", "; each rule %1 after reaching its score",
+                         "; cada regra, %1 depois de chegar aos seus pontos"), {counted(cfg.warningTurns, TURNS)});
     int back = ctx_.arena ? ctx_.arena->cfg.comeback : sbr::COMEBACK_ALWAYS;
     line += back == sbr::COMEBACK_NEVER
                 ? tr(". Quien muere queda fuera hasta la próxima ronda; la ronda acaba cuando queda una serpiente",

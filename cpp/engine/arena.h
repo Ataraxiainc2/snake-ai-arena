@@ -48,6 +48,10 @@ struct ArenaConfig {
     int threads = 1;           // threads that run the tactics' decide() calls (the rest of the tick is serial)
     bool fullState = false;    // compute the 7 planning values for tactics too even without learners
     int rivalsKillAt = Rules::ENEMY_COLLISION;  // the score from which touching another snake kills (NEVER: never)
+    int selfAt = Rules::SELF_COLLISION;         // the score from which the own body kills (NEVER: never)
+    int wallsAt = Rules::WALL_COLLISION;        // the score from which the walls kill and the board stops wrapping
+    int warningTurns = Rules::RULE_WARNING_TURNS;  // turns between reaching a rule's score and the rule applying
+    int starvationTurns = Rules::STARVATION_TURNS;
     int comeback = COMEBACK_ALWAYS;
     std::vector<std::string> dqnNames;  // the learners' names, the first ones first (empty: Rules::PHILOSOPHERS' order)
     std::function<int64_t()> callClock;  // times each call (statistics only); default steady_clock
@@ -63,6 +67,8 @@ struct SavedSnake {
     int hx = 0, hy = 0, dir = 0, score = 0, maxScore = 0, episodeBest = 0, gameBest = 0, lastTail = 0;
     int turnsWithoutFood = 0, lifeFoods = 0;
     bool alive = true, warning = false, selfOn = false, diedLastStep = false;
+    bool rulesKnown = false;  // the walls' and rivals' clocks were saved (state version 2); else they follow the score
+    Snake::RuleClock walls, rivals;
     std::string deathCode, killer, firstError;
     int64_t warningEnd = 0, flashUntil = 0, steps = 0, lifeStartTurn = 0, foodsEaten = 0;
     double lastReward = 0, epsilon = 1.0;
@@ -103,7 +109,8 @@ public:
     // Save states, between two ticks only. readState checks a state without an arena; applyState puts it back into
     // an arena built with the same size, snakes and humans (false, and nothing changed, when it does not fit).
     void writeState(StateWriter& w) const;
-    static bool readState(StateReader& r, SavedArena& out);
+    // version 1: saved before the walls and rivals had a warning
+    static bool readState(StateReader& r, SavedArena& out, int version = 2);
     bool applyState(const SavedArena& s);
 
     // Hot reload: a new instance for every snake whose entry's implementation changed.
@@ -112,6 +119,10 @@ public:
 
     bool fell(const Snake& s) const { return fallen_[size_t(s.id)]; }
     bool rivalsKill(int score) const { return score >= cfg.rivalsKillAt; }
+    // Near the own-body rule (a fraction of its score): the learners start keeping off their body.
+    bool nearSelfRule(int score, int percent) const {
+        return cfg.selfAt < Rules::NEVER && int64_t(score) * 100 >= int64_t(cfg.selfAt) * percent;
+    }
     bool foodAt(int cell) const { return foodOnCell_[size_t(cell)] > 0; }
     std::vector<Snake*> episodeStandings() const;
     void steer(int player, int move) {

@@ -49,6 +49,7 @@ struct Snapshot {
     int64_t turn = 0;
     int episode = 1, snakes = 0, tactics = 0, dqn = 0;
     int rivalsKillAt = 0;  // the score from which touching another snake kills (Rules::NEVER: never)
+    int selfAt = 0, wallsAt = 0, warningTurns = 0;  // the own body's and the walls' rules, and the warning before each
     int left = 0;          // snakes on the board (all of them but those out of the episode)
     double turnsPerSecond = 0, tickMs = 0, decideMs = 0;
     std::string budget;
@@ -68,7 +69,7 @@ public:
         std::vector<std::string> tactics;  // per snake: the model whose tactic it plays, "" for a player or a learner
         sbr::SavedArena arena;
         sbr::Brain::Learning brain;
-        static bool read(sbr::StateReader& r, Resume& out);
+        static bool read(sbr::StateReader& r, Resume& out, int version);
     };
 
     // `tactics` is the bundle to play; `fallback` the ROM's copy, played when that one will not load.

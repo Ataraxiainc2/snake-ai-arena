@@ -256,6 +256,14 @@ void Arena::tick() {
             s.selfOn = true;
             emit(s, "rule100");
         }
+        if (s.walls.warning && frame >= s.walls.end) {
+            s.walls = {false, true, 0};
+            emit(s, "walls");
+        }
+        if (s.rivals.warning && frame >= s.rivals.end) {
+            s.rivals = {false, true, 0};
+            emit(s, "rivals");
+        }
     }
     // 1. observe and choose (everyone is alive here but the snakes out of the episode: the dead respawned at the
     // end of the last tick)
@@ -276,7 +284,7 @@ void Arena::tick() {
             heads_[size_t(s.id)] = s.body.head();
             headIds_[size_t(s.id)] = s.id;
             if (s.kind == Kind::TACTIC) {
-                if (s.score < Rules::WALL_COLLISION) anyTor = true; else anyWall = true;
+                if (!s.walls.on) anyTor = true; else anyWall = true;
             }
         }
         int n = int(snakes.size());
@@ -371,13 +379,13 @@ void Arena::tick() {
         if (!s.ateThisTick) s.turnsWithoutFood++;
         if (s.selfOn && head >= 0 && s.body.contains(head, 1)) {
             die(s, "self");
-        } else if (s.score >= Rules::WALL_COLLISION && head < 0) {
+        } else if (s.walls.on && head < 0) {
             die(s, "wall");
-        } else if (rivalsKill(s.score) && distinct[size_t(head)] >= 2) {
+        } else if (s.rivals.on && distinct[size_t(head)] >= 2) {
             s.killer = killerAt(s, head);
             die(s, "enemy");
         }
-        if (s.alive && s.turnsWithoutFood >= Rules::STARVATION_TURNS) die(s, "starvation");
+        if (s.alive && s.turnsWithoutFood >= cfg.starvationTurns) die(s, "starvation");
         if (!s.alive) anyDeath = true;
     }
     // 4. rewards and learning (before respawn)
@@ -391,11 +399,11 @@ void Arena::tick() {
         } else if (s.ateThisTick) {
             reward = Rules::REWARD_EAT;
         } else {
-            bool tor = s.score < Rules::WALL_COLLISION;
+            bool tor = !s.walls.on;
             int64_t oldD = dist2(s.prevHx, s.prevHy, s.targetX, s.targetY, tor);
             int64_t newD = dist2(s.hx, s.hy, s.targetX, s.targetY, tor);
             reward = newD < oldD ? 1.0 : -1.2;
-            if ((s.warning || s.score >= 60) && s.body.contains(s.body.head(), 1)) reward -= 3.0;
+            if ((s.warning || nearSelfRule(s.score, 60)) && s.body.contains(s.body.head(), 1)) reward -= 3.0;
         }
         s.lastReward = reward;
         s.diedLastStep = dead;
@@ -507,14 +515,20 @@ void Arena::eat(Snake& s, int head) {
     s.turnsWithoutFood = 0;
     for (int m : MILESTONES)
         if (s.score >= m && !s.hasMilestone(m)) s.milestones.emplace_back(m, frame - s.lifeStartTurn);
-    if (s.score >= Rules::SELF_COLLISION && !s.warning && !s.selfOn) {
+    if (s.score >= cfg.selfAt && !s.warning && !s.selfOn) {
         s.warning = true;
-        s.warningEnd = frame + Rules::SELF_WARNING_TURNS;
+        s.warningEnd = frame + cfg.warningTurns;
         emit(s, "warn100");
     }
-    if (s.score == Rules::WALL_COLLISION || s.score == cfg.rivalsKillAt) {
+    if (s.score >= cfg.wallsAt && !s.walls.warning && !s.walls.on) {
+        s.walls = {true, false, frame + cfg.warningTurns};
         s.flashUntil = frame + FLASH_TURNS;
-        emit(s, s.score == Rules::WALL_COLLISION ? "walls" : "rivals");
+        emit(s, "warn200");
+    }
+    if (rivalsKill(s.score) && !s.rivals.warning && !s.rivals.on) {
+        s.rivals = {true, false, frame + cfg.warningTurns};
+        s.flashUntil = frame + FLASH_TURNS;
+        emit(s, "warnrivals");
     }
     if (s.score == 10) emit(s, "ten", std::to_string(frame - s.lifeStartTurn));
     s.body.pushBack(s.lastTail);
@@ -546,7 +560,7 @@ std::string Arena::killerAt(const Snake& s, int head) const {
 void Arena::move(Snake& s) {
     int nx = s.hx + Rules::DX[s.dir];
     int ny = s.hy + Rules::DY[s.dir];
-    if (s.score < Rules::WALL_COLLISION) {
+    if (!s.walls.on) {
         nx = floorMod(nx, width);
         ny = floorMod(ny, height);
     }
@@ -571,6 +585,8 @@ void Arena::retire(Snake& s) {
     s.score = 0;
     s.warning = false;
     s.selfOn = false;
+    s.walls = {};
+    s.rivals = {};
     s.turnsWithoutFood = 0;
 }
 
@@ -597,6 +613,8 @@ void Arena::place(Snake& s) {
     s.score = 0;
     s.warning = false;
     s.selfOn = false;
+    s.walls = {};
+    s.rivals = {};
     s.turnsWithoutFood = 0;
 }
 
@@ -657,6 +675,11 @@ void Arena::writeState(StateWriter& w) const {
                           s.timeouts, s.exceptions, s.invalid, s.fuelSum, s.fuelMax})
             w.pod(v);
         for (double v : {s.lastReward, s.epsilon, s.decSumMs, s.decMaxMs}) w.pod(v);
+        for (const Snake::RuleClock* c : {&s.walls, &s.rivals}) {
+            w.pod(uint8_t(c->warning));
+            w.pod(uint8_t(c->on));
+            w.pod(c->end);
+        }
         writeMilestones(w, s.milestones);
         w.pod(uint32_t(s.lives.size()));
         for (const Life& l : s.lives) {
@@ -670,7 +693,7 @@ void Arena::writeState(StateWriter& w) const {
     }
 }
 
-bool Arena::readState(StateReader& r, SavedArena& out) {
+bool Arena::readState(StateReader& r, SavedArena& out, int version) {
     out.width = r.pod<int32_t>();
     out.height = r.pod<int32_t>();
     out.foodsWanted = r.pod<int32_t>();
@@ -708,6 +731,14 @@ bool Arena::readState(StateReader& r, SavedArena& out) {
                            &s.decOver, &s.timeouts, &s.exceptions, &s.invalid, &s.fuelSum, &s.fuelMax})
             *v = r.pod<int64_t>();
         for (double* v : {&s.lastReward, &s.epsilon, &s.decSumMs, &s.decMaxMs}) *v = r.pod<double>();
+        s.rulesKnown = version >= 2;
+        if (s.rulesKnown) {
+            for (Snake::RuleClock* c : {&s.walls, &s.rivals}) {
+                c->warning = r.pod<uint8_t>() != 0;
+                c->on = r.pod<uint8_t>() != 0;
+                c->end = r.pod<int64_t>();
+            }
+        }
         if (!r.ok || s.dir < 0 || s.dir > 3 || s.lastTail < OUT || s.lastTail >= cells) return false;
         if (!readMilestones(r, s.milestones)) return false;
         auto lives = r.pod<uint32_t>();
@@ -765,6 +796,9 @@ bool Arena::applyState(const SavedArena& a) {
         s.alive = v.alive;
         s.warning = v.warning;
         s.selfOn = v.selfOn;
+        // a state from before the warnings: the walls and rivals as they were then, by the score
+        s.walls = v.rulesKnown ? v.walls : Snake::RuleClock{false, v.score >= cfg.wallsAt, 0};
+        s.rivals = v.rulesKnown ? v.rivals : Snake::RuleClock{false, rivalsKill(v.score), 0};
         s.diedLastStep = v.diedLastStep;
         s.deathCode = v.deathCode;
         s.killer = v.killer;
@@ -854,19 +888,19 @@ void Arena::fillPerception(Snake& s, Features& f) {
     p.myDirection = s.dir;
     p.myBody = Access::view(s.bodyArr.data(), int(s.bodyArr.size()));
     p.foods = Access::view(foodsSnapshot_.data(), int(foodsSnapshot_.size()));
-    (s.score < Rules::WALL_COLLISION ? raceTor_ : raceWall_).attach(p);
+    (!s.walls.on ? raceTor_ : raceWall_).attach(p);
     p.enemies = anyOut_ ? Access::enemies(enemyLive_.data(), int(enemyLive_.size()), livePos_[size_t(s.id)])
                         : Access::enemies(enemyAll_.data(), int(snakes.size()), s.id);
     p.bodies = Access::view(reinterpret_cast<const sapi::i8*>(bodies.data()), int(bodies.size()));
     p.selfCollision = s.selfOn;
     p.selfCollisionWarning = s.warning;
-    p.wallCollision = s.score >= Rules::WALL_COLLISION;
-    p.enemyCollision = rivalsKill(s.score);
-    p.toroidal = s.score < Rules::WALL_COLLISION;
+    p.wallCollision = s.walls.on;
+    p.enemyCollision = s.rivals.on;
+    p.toroidal = !s.walls.on;
     const std::vector<int>& vm = validMoves(s);
     p.validMoves = Access::view(vm.data(), int(vm.size()));
     p.turnsWithoutFood = s.turnsWithoutFood;
-    p.starvationTurns = Rules::STARVATION_TURNS;
+    p.starvationTurns = cfg.starvationTurns;
     p.previousReward = float(s.lastReward);
     p.diedLastStep = s.diedLastStep;
     p.stateVector16 = Access::view(s.prevState, 16);

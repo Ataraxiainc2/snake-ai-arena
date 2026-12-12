@@ -45,9 +45,10 @@ LIMITS
 
 GAME
  - Board: p.width x p.height cells; never assume a size. Food: +1 score, +1 length.
- - What kills, by your score: below 100 nothing (the board wraps). From 100 your own body. From 200 the walls.
-   Rivals' bodies depend on the match: on the PC from 300; on the phone never (default), automatic (300, 400, 500
-   or never, by the room each snake has) or from 300; while it applies, a head-on kills everyone there over it.
+ - What kills, by your score, each a warning after you reach it: below the first score nothing (the board wraps).
+   Then your own body (100 on the PC), then the walls (200 on the PC); the phone may set other scores or never.
+   Rivals' bodies depend on the match: on the PC from 300; on the phone never (default), automatic (by the board
+   and the room each snake has), 300 or a number; while it applies, a head-on kills everyone there over it.
  - Never infer a rule from your score: p.selfCollision, p.wallCollision and p.enemyCollision say what kills you now.
    On the phone with rivals harmless, tactics that blocked rival bodies from 299 boxed themselves in and died at 299.
  - Dying: back to length 1 and score 0 (on the phone the player may keep the fallen out until the next round; then

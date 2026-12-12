@@ -39,7 +39,7 @@ bool Features::othersInGrid(int c) const { return a_.distinct[size_t(c)] - (meIn
 void Features::target() {
     Snake& s = *s_;
     int w = a_.width;
-    bool tor = s.score < Rules::WALL_COLLISION;
+    bool tor = !s.walls.on;
     const std::vector<int>& foods = a_.foods;
     int n = a_.foodCount();
     int best = -1;
@@ -100,7 +100,7 @@ void Features::target() {
 void Features::state(float* out, bool full) {
     Snake& s = *s_;
     int w = a_.width, h = a_.height;
-    bool tor = s.score < Rules::WALL_COLLISION;
+    bool tor = !s.walls.on;
     int dx = Arena::shortestDelta(s.hx, targetX, w, tor);
     int dy = Arena::shortestDelta(s.hy, targetY, h, tor);
     out[0] = float(std::clamp(dx / std::max(1.0, w / 2.0), -1.0, 1.0));
@@ -112,7 +112,7 @@ void Features::state(float* out, bool full) {
     for (int d = 0; d < 4; d++) out[6 + d] = float(danger(s.hx + Rules::DX[d], s.hy + Rules::DY[d]));
     for (int d = 0; d < 4; d++) out[10 + d] = s.dir == d ? 1.f : 0.f;
     out[14] = s.selfOn ? 1.f : (s.warning ? 0.5f : 0.f);
-    out[15] = s.score >= Rules::WALL_COLLISION ? 1.f : 0.f;
+    out[15] = s.walls.on ? 1.f : (s.walls.warning ? 0.5f : 0.f);
     if (!full) return;
     int cap = s.kind == Kind::DQN ? Rules::FLOOD_CAP_DQN : Rules::FLOOD_CAP;
     int need = std::max(1, std::min(s.body.size() + 5, cap));
@@ -122,14 +122,14 @@ void Features::state(float* out, bool full) {
                           : float(std::min(1.0, double(freeSpace(s.hx + Rules::DX[d], s.hy + Rules::DY[d], need)) / need));
     }
     out[20] = float(std::min(1.0, s.body.size() / 300.0));
-    out[21] = a_.rivalsKill(s.score) ? 1.f : 0.f;
-    out[22] = float(std::min(1.0, double(s.turnsWithoutFood) / Rules::STARVATION_TURNS));
+    out[21] = s.rivals.on ? 1.f : (s.rivals.warning ? 0.5f : 0.f);
+    out[22] = float(std::min(1.0, double(s.turnsWithoutFood) / std::max(1, a_.cfg.starvationTurns)));
     // The view: each cell around the head, rows top down: 1 what kills there when reached (a wall, a rival's body,
     // the own body still there by then; 0.5 the own body before it kills), -1 a food, 0 free.
     float* v = out + Rules::BASE_STATE;
-    bool walls = s.score >= Rules::WALL_COLLISION;
-    float self = s.selfOn ? 1.f : (s.warning || s.score >= 60 ? 0.5f : 0.f);
-    bool rivals = a_.rivalsKill(s.score);
+    bool walls = s.walls.on;
+    float self = s.selfOn ? 1.f : (s.warning || a_.nearSelfRule(s.score, 60) ? 0.5f : 0.f);
+    bool rivals = s.rivals.on;
     constexpr int R = Rules::VIEW_RADIUS;
     int i = 0;
     for (int dy = -R; dy <= R; dy++) {
@@ -160,16 +160,18 @@ double Features::danger(int x0, int y0) const {
     Snake& s = *s_;
     int x = x0, y = y0;
     if (x < 0 || x >= a_.width || y < 0 || y >= a_.height) {
-        if (s.score >= Rules::WALL_COLLISION) return 1.0;
+        if (s.walls.on) return 1.0;
+        if (s.walls.warning) return 0.5;
         x = floorMod(x, a_.width);
         y = floorMod(y, a_.height);
     }
     int c = y * a_.width + x;
     if (inNeckToTail(c)) {
         if (s.selfOn) return 1.0;
-        if (s.warning || s.score >= 60) return 0.5;
+        if (s.warning || a_.nearSelfRule(s.score, 60)) return 0.5;
     }
-    if (a_.rivalsKill(s.score) && othersInGrid(c)) return 1.0;
+    if (s.rivals.on && othersInGrid(c)) return 1.0;
+    if (s.rivals.warning && othersInGrid(c)) return 0.5;
     return 0.0;
 }
 
@@ -185,9 +187,9 @@ bool Features::blocked(int c, int steps, bool avoidSelf, bool avoidEnemy) const 
 int Features::freeSpace(int x0, int y0, int cap) {
     Snake& s = *s_;
     int w = a_.width, h = a_.height;
-    bool tor = s.score < Rules::WALL_COLLISION;
-    bool avoidSelf = s.selfOn || s.warning || s.score >= 90;
-    bool avoidEnemy = a_.rivalsKill(s.score + 10);
+    bool tor = !s.walls.on;
+    bool avoidSelf = s.selfOn || s.warning || a_.nearSelfRule(s.score, 90);
+    bool avoidEnemy = s.rivals.on || s.rivals.warning || a_.rivalsKill(s.score + 10);
     int x = x0, y = y0;
     if (tor) {
         x = floorMod(x, w);

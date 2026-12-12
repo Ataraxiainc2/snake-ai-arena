@@ -10,7 +10,33 @@
 namespace game {
 
 const std::vector<int> Settings::SNAKE_CHOICES{0, 10, 20, 50, 100, 200};
-const std::vector<int> Settings::SPEED_CHOICES{5, 10, 15, 20, 30};
+const std::vector<int> Settings::SPEED_CHOICES{5, 10, 15, 20, 30, EXACT};
+const std::vector<int> Settings::SELF_CHOICES{AUTO_RULE, 50, 100, 200, sbr::Rules::NEVER, EXACT};
+const std::vector<int> Settings::WALL_CHOICES{AUTO_RULE, 100, 200, 400, sbr::Rules::NEVER, EXACT};
+const std::vector<int> Settings::WARNING_CHOICES{AUTO_RULE, 0, 300, 600, 1200, EXACT};
+const std::vector<int> Settings::STARVATION_CHOICES{AUTO_RULE, 750, 1500, 3000, EXACT};
+
+namespace {
+int pick(int v, int exact, int automatic) { return v == Settings::EXACT ? exact : v == Settings::AUTO_RULE ? automatic : v; }
+int choice(int v, const std::vector<int>& choices, int fallback) {
+    return std::find(choices.begin(), choices.end(), v) != choices.end() ? v : fallback;
+}
+}  // namespace
+
+Settings::Rules Settings::rulesFor(int w, int h, int count) const {
+    Rules r;
+    r.foods = food == EXACT_FOOD ? std::clamp(exactFood, 1, w * h / 4)
+                                 : std::max(MIN_FOODS, int(std::nearbyint(count * foodPerSnake(food))));
+    // Automatic: the original game's 100 and 200. Tried on the phone's 388 snakes (4 seeds of 30,000 turns), they
+    // ranked the tactics the most alike from seed to seed (0.62); half the board's width and its width (200, 390)
+    // the least (0.42), 50 and 100 in between (0.53).
+    r.selfAt = pick(selfAt, exactSelfAt, sbr::Rules::SELF_COLLISION);
+    r.wallsAt = pick(wallsAt, exactWallsAt, sbr::Rules::WALL_COLLISION);
+    r.rivalsAt = rivalsKillAt(w, h, count);
+    r.warning = pick(warning, exactWarning, sbr::Rules::RULE_WARNING_TURNS);
+    r.starvation = pick(starvation, exactStarvation, sbr::Rules::STARVATION_TURNS);
+    return r;
+}
 
 void Settings::boardSize(int board, int& w, int& h) {
     // square cells filling the 13:6 picture; AUTO is decided by the snake count
@@ -44,13 +70,14 @@ void Settings::fitSnakes() {
     snakes = fit;
 }
 
-int Settings::rivalsKillAt(int touch, int w, int h, int snakes) {
+int Settings::rivalsKillAt(int w, int h, int count) const {
     if (touch == TOUCH_300) return sbr::Rules::ENEMY_COLLISION;
-    if (touch != TOUCH_AUTO || snakes <= 0) return sbr::Rules::NEVER;
+    if (touch == TOUCH_EXACT) return exactTouch;
+    if (touch != TOUCH_AUTO || count <= 0) return sbr::Rules::NEVER;
     // The original game gives each snake about 675 cells (26 snakes on 195 x 90) and the rule from 300 points. With
     // that room the rule is the original; tighter, it waits for longer snakes (only the leaders carry it); crowded,
     // a snake cannot get round the others and the rule never applies.
-    int room = w * h / snakes;
+    int room = w * h / count;
     return room >= 600 ? 300 : room >= 450 ? 400 : room >= 300 ? 500 : sbr::Rules::NEVER;
 }
 
@@ -73,10 +100,20 @@ Settings Settings::fromJson(const Json& j) {
     s.fitSnakes();
     s.dqnOnly = j.flag("dqn_only");
     s.touch = std::clamp(int(j.num("touch", TOUCH_NEVER)), 0, TOUCHES - 1);
+    s.exactTouch = std::clamp(int(j.num("touch_exact", s.exactTouch)), 1, MAX_TYPED);
     s.comeback = std::clamp(int(j.num("comeback", BACK_ALWAYS)), 0, COMEBACKS - 1);
-    int tps = int(j.num("turns_per_second", 15));
-    if (std::find(SPEED_CHOICES.begin(), SPEED_CHOICES.end(), tps) != SPEED_CHOICES.end()) s.turnsPerSecond = tps;
+    s.speed = choice(int(j.num("turns_per_second", 15)), SPEED_CHOICES, 15);
+    s.exactSpeed = std::clamp(int(j.num("speed_exact", s.exactSpeed)), 1, MAX_SPEED);
     s.food = std::clamp(int(j.num("food", NORMAL)), 0, FOODS - 1);
+    s.exactFood = std::clamp(int(j.num("food_exact", s.exactFood)), 1, MAX_TYPED);
+    s.selfAt = choice(int(j.num("self_at", AUTO_RULE)), SELF_CHOICES, AUTO_RULE);
+    s.exactSelfAt = std::clamp(int(j.num("self_at_exact", s.exactSelfAt)), 1, MAX_TYPED);
+    s.wallsAt = choice(int(j.num("walls_at", AUTO_RULE)), WALL_CHOICES, AUTO_RULE);
+    s.exactWallsAt = std::clamp(int(j.num("walls_at_exact", s.exactWallsAt)), 1, MAX_TYPED);
+    s.warning = choice(int(j.num("warning", AUTO_RULE)), WARNING_CHOICES, AUTO_RULE);
+    s.exactWarning = std::clamp(int(j.num("warning_exact", s.exactWarning)), 0, MAX_TYPED);
+    s.starvation = choice(int(j.num("starvation", AUTO_RULE)), STARVATION_CHOICES, AUTO_RULE);
+    s.exactStarvation = std::clamp(int(j.num("starvation_exact", s.exactStarvation)), MIN_STARVATION, MAX_TYPED);
     s.showRanking = j.flag("ranking_in_game");
     s.voice = j.flag("voice", true);
     s.aiAfterEpisode = j.flag("ai_after_episode", true);
@@ -93,7 +130,10 @@ bool Settings::save(const std::string& file) const { return writeFile(file, toJs
 Json Settings::toJson() const {
     Json j = Json::object();
     j.set("humans", double(humans)).set("snakes", double(snakes)).set("snakes_exact", double(exactSnakes)).set("board", double(board));
-    j.set("dqn_only", dqnOnly).set("touch", double(touch)).set("comeback", double(comeback)).set("turns_per_second", double(turnsPerSecond)).set("food", double(food));
+    j.set("dqn_only", dqnOnly).set("touch", double(touch)).set("touch_exact", double(exactTouch)).set("comeback", double(comeback));
+    j.set("turns_per_second", double(speed)).set("speed_exact", double(exactSpeed)).set("food", double(food)).set("food_exact", double(exactFood));
+    j.set("self_at", double(selfAt)).set("self_at_exact", double(exactSelfAt)).set("walls_at", double(wallsAt)).set("walls_at_exact", double(exactWallsAt));
+    j.set("warning", double(warning)).set("warning_exact", double(exactWarning)).set("starvation", double(starvation)).set("starvation_exact", double(exactStarvation));
     j.set("ranking_in_game", showRanking).set("voice", voice).set("ai_after_episode", aiAfterEpisode).set("locked_budget", lockedBudget).set("locked_fuel", double(lockedFuel));
     Json n;
     n.type = Json::ARRAY;

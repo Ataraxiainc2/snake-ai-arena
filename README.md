@@ -34,7 +34,7 @@ build/pc/sbr check             # check, compile and time every ../tactics/cpp/*.
    repeats the checker, compiles the file and times it.
 
 Main rules: your own body, the walls and then rival bodies become lethal as the score grows (the game's flags say
-which, never guess from the score), starvation after 1500 turns without food, a work budget per call, no file,
+which, never guess from the score), starvation after 1500 turns without food by default, a work budget per call, no file,
 network or system access. Rank = max score × (1 − 0.05 × log2(your characters / shortest file)).
 
 ### Safety
@@ -63,7 +63,7 @@ build/pc/sbr check             # verifica, compila y mide cada ../tactics/cpp/*.
    verificación de GitHub repite el verificador, compila el archivo y lo mide.
 
 Reglas principales: el propio cuerpo, las paredes y después los cuerpos rivales se vuelven mortales según el puntaje
-(las banderas del juego dicen cuáles; nunca adivinar por el puntaje), muerte por inanición tras 1500 turnos sin comer,
+(las banderas del juego dicen cuáles; nunca adivinar por el puntaje), muerte por inanición tras 1500 turnos sin comer (por defecto),
 un presupuesto de trabajo por llamada, sin acceso a archivos, red ni sistema. Ranking = puntaje máximo ×
 (1 − 0,05 × log2(tus caracteres / archivo más corto)).
 
@@ -93,7 +93,7 @@ build/pc/sbr check             # verifica, compila e mede cada ../tactics/cpp/*.
    verificação do GitHub repete o verificador, compila o arquivo e o mede.
 
 Regras principais: o próprio corpo, as paredes e depois os corpos rivais tornam-se mortais conforme a pontuação (as
-flags do jogo dizem quais; nunca adivinhar pela pontuação), morte por inanição após 1500 turnos sem comer, um
+flags do jogo dizem quais; nunca adivinhar pela pontuação), morte por inanição após 1500 turnos sem comer (por padrão), um
 orçamento de trabalho por chamada, sem acesso a arquivos, rede ou sistema. Ranking = pontuação máxima ×
 (1 − 0,05 × log2(seus caracteres / arquivo mais curto)).
 

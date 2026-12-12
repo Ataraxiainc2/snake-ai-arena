@@ -64,6 +64,12 @@ struct Snake {
     bool warning = false;
     int64_t warningEnd = 0;
     bool selfOn = false;
+    // A rule that starts after a warning: the walls (from 200 points) and the rivals' bodies (from the match's score).
+    struct RuleClock {
+        bool warning = false, on = false;
+        int64_t end = 0;
+    };
+    RuleClock walls, rivals;
     int turnsWithoutFood = 0;
     double lastReward = 0;
     bool diedLastStep = false;

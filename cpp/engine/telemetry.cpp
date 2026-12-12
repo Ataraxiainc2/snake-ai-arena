@@ -36,6 +36,8 @@ std::string json(double v) {
 
 namespace {
 std::string num(int64_t v) { return std::to_string(v); }
+// A rule's score, null when it never applies.
+std::string rule(int v) { return v >= Rules::NEVER ? "null" : num(v); }
 double round(double v, int digits) {
     double f = std::pow(10.0, digits);
     return std::round(v * f) / f;
@@ -160,6 +162,9 @@ bool write(const std::string& file, const Arena& a, const Brain* brain, const Fi
                  {"cells", "[" + num(a.width) + ", " + num(a.height) + "]"},
                  {"snakes", num(int64_t(a.snakes.size()))},
                  {"foods", num(a.cfg.foods)},
+                 {"rules", "{\"self_at\": " + rule(a.cfg.selfAt) + ", \"walls_at\": " + rule(a.cfg.wallsAt) +
+                               ", \"rivals_at\": " + rule(a.cfg.rivalsKillAt) + ", \"warning_turns\": " +
+                               num(a.cfg.warningTurns) + ", \"starvation_turns\": " + num(a.cfg.starvationTurns) + "}"},
                  {"turns", num(a.frame)},
                  {"episodes", num(a.episode)},
                  {"budget_ms", json(round(double(a.budget) / 1e6, 3))},

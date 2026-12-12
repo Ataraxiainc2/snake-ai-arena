@@ -41,9 +41,19 @@ public:
         std::string v = str("comeback", "always");
         return v == "never" ? sbr::COMEBACK_NEVER : v == "auto" ? sbr::COMEBACK_AUTO : sbr::COMEBACK_ALWAYS;
     }
-    int rivalsKillAt() const {
-        std::string v = str("rivals-kill-at", "");
-        return v.empty() ? sbr::Rules::ENEMY_COLLISION : v == "never" ? sbr::Rules::NEVER : std::stoi(v);
+    int rivalsKillAt() const { return ruleScore("rivals-kill-at", sbr::Rules::ENEMY_COLLISION); }
+    // --self-at N|never, --walls-at N|never: the scores from which the own body and the walls kill; --warning N: the
+    // turns before a reached rule applies; --starvation N: the turns without food that kill
+    int ruleScore(const char* key, int fallback) const {
+        std::string v = str(key, "");
+        return v.empty() ? fallback : v == "never" ? sbr::Rules::NEVER : std::stoi(v);
+    }
+    void rules(sbr::ArenaConfig& cfg) const {
+        cfg.rivalsKillAt = rivalsKillAt();
+        cfg.selfAt = ruleScore("self-at", sbr::Rules::SELF_COLLISION);
+        cfg.wallsAt = ruleScore("walls-at", sbr::Rules::WALL_COLLISION);
+        cfg.warningTurns = integer("warning", sbr::Rules::RULE_WARNING_TURNS);
+        cfg.starvationTurns = integer("starvation", sbr::Rules::STARVATION_TURNS);
     }
 
     // Board in cells from --cells WxH, or --size WxH in pixels (20 px per cell).

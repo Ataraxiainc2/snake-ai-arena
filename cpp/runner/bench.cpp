@@ -78,7 +78,7 @@ int benchCommand(const Options& o) {
     cfg.budgetNanos = o.i64("budget-us", 0) * 1000;
     cfg.fuel = o.flag("no-time-limit") ? -1 : o.i64("fuel", 0);
     cfg.threads = o.integer("threads", 1);
-    cfg.rivalsKillAt = o.rivalsKillAt();
+    o.rules(cfg);
     cfg.comeback = o.comeback();
     std::unique_ptr<Brain> brain = dqn > 0 ? std::make_unique<Brain>(1) : nullptr;
     Arena arena(cfg, entries, brain.get());
